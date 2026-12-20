@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -39,8 +40,7 @@ bool ParseSnapName(const std::string& n, uint64_t* lsn) {
   const std::string digits = n.substr(5, 20);
   if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
     return false;
-  *lsn = std::stoull(digits);
-  return true;
+  return std::from_chars(digits.data(), digits.data() + digits.size(), *lsn).ec == std::errc();
 }
 // "wal-<20 digits>.log" -> first_lsn.
 bool ParseWalName(const std::string& n, uint64_t* lsn) {
@@ -48,8 +48,7 @@ bool ParseWalName(const std::string& n, uint64_t* lsn) {
   const std::string digits = n.substr(4, 20);
   if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
     return false;
-  *lsn = std::stoull(digits);
-  return true;
+  return std::from_chars(digits.data(), digits.data() + digits.size(), *lsn).ec == std::errc();
 }
 
 }  // namespace
@@ -149,6 +148,11 @@ struct VecDB::Impl {
     auto mr = MetadataStore::load(r);
     if (is_error(mr)) return std::get<Status>(mr);
     auto bad = [&](const char* why) { return Status::Corruption(std::string(why) + ": " + path); };
+    // A good snapshot opened with different Options is the caller's mistake, not corruption: the
+    // snapshot must stay in place (Recover renames corrupt ones to *.bad).
+    auto mismatch = [&](const char* why) {
+      return Status::InvalidArgument(std::string(why) + ": " + path);
+    };
     if (!r.has(kSecDbMeta) || !r.has(kSecDbIdMap) || !r.has(kSecDbLive))
       return bad("snapshot lacks db sections");
     std::vector<std::byte> mb(r.size(kSecDbMeta));
@@ -157,9 +161,9 @@ struct VecDB::Impl {
     const uint32_t dim = mrd.u32(), metric = mrd.u32(), n_attrs = mrd.u32();
     const uint64_t lsn = mrd.u64(), n = mrd.u64();
     if (!mrd.done()) return bad("bad db meta section");
-    if (dim != opts.dim) return bad("snapshot dim differs from Options::dim");
-    if (metric != static_cast<uint32_t>(opts.metric)) return bad("snapshot metric differs");
-    if (n_attrs != opts.schema.attrs.size()) return bad("snapshot schema differs");
+    if (dim != opts.dim) return mismatch("snapshot dim differs from Options::dim");
+    if (metric != static_cast<uint32_t>(opts.metric)) return mismatch("snapshot metric differs");
+    if (n_attrs != opts.schema.attrs.size()) return mismatch("snapshot schema differs");
     if (lsn != r.last_lsn()) return bad("db meta lsn differs from snapshot header");
     auto idx = std::move(std::get<std::unique_ptr<HnswIndex>>(ir));
     if (n != idx->size() || r.size(kSecDbIdMap) != n * 8) return bad("snapshot node count differs");
@@ -218,6 +222,7 @@ struct VecDB::Impl {
       const std::string path = opts.dir + "/" + name;
       Status s = LoadSnapshot(path);
       if (!s.ok()) {
+        if (s.code() == Status::Code::kInvalidArgument) return s;  // wrong Options: touch nothing
         std::fprintf(stderr, "vecdb: skipping snapshot %s: %s\n", name.c_str(),
                      s.ToString().c_str());
         if (s.code() != Status::Code::kIOError) {
