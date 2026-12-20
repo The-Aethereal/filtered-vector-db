@@ -231,7 +231,7 @@ void write_json(const Args& a, const Data& d, const std::vector<Point>& pts) {
   f << "{\n  \"run\": {\"date\": \"" << date << "\", \"commit\": \"" << commit
     << "\", \"dirty\": " << (dirty ? "true" : "false") << ", \"host\": \"" << json_escape(host)
     << "\", \"cpu\": \"" << json_escape(cpu) << "\", \"build\": \"" << VECDB_BUILD_INFO
-    << "\", \"simd\": \"scalar\"},\n";
+    << "\", \"simd\": \"" << simd_name(detect_simd()) << "\"},\n";
   f << "  \"params\": {\"dataset\": \"" << a.dataset << "\", \"n\": " << d.base.n
     << ", \"dim\": " << d.base.dim << ", \"queries\": " << std::min(a.queries, d.queries.n)
     << ", \"k\": " << a.k << ", \"strategy\": \"" << a.strategy << "\", \"M\": " << a.M

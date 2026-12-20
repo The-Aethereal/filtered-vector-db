@@ -478,7 +478,8 @@ int main(int argc, char** argv) {
   if (!f) die("cannot write " + out + " (does results/ exist?)");
   f << "{\n  \"run\": {\"tool\": \"graph_diag\", \"date\": \"" << date << "\", \"commit\": \""
     << commit << "\", \"dirty\": " << (dirty ? "true" : "false") << ", \"host\": \"" << host
-    << "\", \"build\": \"" << VECDB_BUILD_INFO << "\", \"simd\": \"scalar\"},\n";
+    << "\", \"build\": \"" << VECDB_BUILD_INFO << "\", \"simd\": \"" << simd_name(detect_simd())
+    << "\"},\n";
   f << "  \"params\": {\"dataset\": \"" << name << "\", \"n\": " << base.n
     << ", \"dim\": " << base.dim << ", \"M\": " << p.M << ", \"M0\": " << p.M0
     << ", \"ef_construction\": " << p.ef_construction << ", \"queries\": " << nq
