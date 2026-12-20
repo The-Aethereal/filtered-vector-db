@@ -66,7 +66,9 @@ struct VecDB::Impl {
   Status Log(const WalRecord& rec) {
     Status s = wal->Append(rec);
     if (!s.ok()) {
-      poison = s;
+      // An I/O failure poisons the writer and the DB; a rejected record (a bug: Validate ran
+      // first) does not.
+      if (wal->poisoned()) poison = s;
       return s;
     }
     last_lsn = rec.lsn;
