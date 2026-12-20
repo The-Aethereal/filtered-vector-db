@@ -143,6 +143,8 @@ struct Point {
   std::string regime;
   uint32_t t;
   double recall, qps, mean_dc, mean_card, budget_hit_rate = 0, fallback_rate = 0;
+  double filter_ms = 0;  // mean per-query mask -> bitmap conversion time (NOT included in qps)
+  size_t invalid_ids = 0, duplicate_ids = 0, short_results = 0;  // summed over queries
 };
 
 struct Data {
@@ -162,7 +164,8 @@ Point run_point(const Args& a, const Data& d, const HnswIndex* hnsw, eval::Regim
   SearchStats st;
   const auto strat = strategy_of(a.strategy);
   size_t budget_hits = 0, fallbacks = 0;
-  double secs = 0;
+  size_t invalid = 0, dup = 0, shorts = 0;
+  double secs = 0, filter_secs = 0;
   *exact = true;
   for (size_t qi = 0; qi < nq; ++qi) {
     const int32_t nc = ncl ? ncl->row(qi)[0] : 0;
@@ -176,11 +179,15 @@ Point run_point(const Args& a, const Data& d, const HnswIndex* hnsw, eval::Regim
       *exact = false;
     }
     std::vector<Neighbor> res;
-    auto t0 = std::chrono::steady_clock::now();
+    roaring::Roaring S;  // the per-query filter as a bitmap (timed separately: filter_ms)
     if (strat) {
-      roaring::Roaring S;  // the per-query filter as a bitmap (built inside the timed region)
+      auto tf = std::chrono::steady_clock::now();
       for (size_t i = 0; i < mask.size(); ++i)
         if (mask[i]) S.add(static_cast<uint32_t>(i));
+      filter_secs += std::chrono::duration<double>(std::chrono::steady_clock::now() - tf).count();
+    }
+    auto t0 = std::chrono::steady_clock::now();
+    if (strat) {
       SearchStats one;
       res = search_filtered(*strat, *hnsw, d.queries.row(qi), a.k, a.ef, S, &one);
       st.dist_comps += one.dist_comps;
@@ -190,9 +197,13 @@ Point run_point(const Args& a, const Data& d, const HnswIndex* hnsw, eval::Regim
       res = bf.search(d.queries.row(qi), a.k, [&](NodeId id) { return mask[id] != 0; }, &st);
     }
     secs += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    const double rc = eval::recall_at_k(res, gt_dist.row(qi), a.k, card);
-    rsum += rc;
-    if (rc < 1.0) *exact = false;
+    const auto chk = eval::check_results(res, gt_dist.row(qi), a.k, card, mask);
+    invalid += chk.invalid_ids;
+    dup += chk.duplicate_ids;
+    shorts += chk.short_results;
+    rsum += chk.recall;
+    if (chk.recall < 1.0 || chk.invalid_ids || chk.duplicate_ids || chk.short_results)
+      *exact = false;
   }
   return {a.regime == "official" ? "official"
                                  : (r == eval::Regime::Indep  ? "indep"
@@ -205,7 +216,19 @@ Point run_point(const Args& a, const Data& d, const HnswIndex* hnsw, eval::Regim
           static_cast<double>(st.dist_comps) / nq,
           card_sum / nq,
           static_cast<double>(budget_hits) / nq,
-          static_cast<double>(fallbacks) / nq};
+          static_cast<double>(fallbacks) / nq,
+          1000.0 * filter_secs / static_cast<double>(nq),
+          invalid,
+          dup,
+          shorts};
+}
+
+void warn_checks(const Point& p) {
+  if (p.invalid_ids || p.duplicate_ids || p.short_results)
+    std::fprintf(stderr,
+                 "WARNING: %s t=%u: invalid_ids=%zu duplicate_ids=%zu short_results=%zu "
+                 "(results violate the filter / distinctness / count)\n",
+                 p.regime.c_str(), p.t, p.invalid_ids, p.duplicate_ids, p.short_results);
 }
 
 void write_json(const Args& a, const Data& d, const std::vector<Point>& pts) {
@@ -233,13 +256,15 @@ void write_json(const Args& a, const Data& d, const std::vector<Point>& pts) {
     << ", \"efc\": " << a.efc << ", \"ef\": " << a.ef << "},\n  \"points\": [\n";
   for (size_t i = 0; i < pts.size(); ++i) {
     const auto& p = pts[i];
-    char line[256];
+    char line[512];
     std::snprintf(line, sizeof line,
                   "    {\"regime\": \"%s\", \"t\": %u, \"recall\": %.6f, \"qps\": %.2f, "
                   "\"mean_dc\": %.1f, \"mean_card\": %.1f, \"budget_hit_rate\": %.4f, "
-                  "\"fallback_rate\": %.4f}%s\n",
+                  "\"fallback_rate\": %.4f, \"filter_ms\": %.4f, \"invalid_ids\": %zu, "
+                  "\"duplicate_ids\": %zu, \"short_results\": %zu}%s\n",
                   p.regime.c_str(), p.t, p.recall, p.qps, p.mean_dc, p.mean_card, p.budget_hit_rate,
-                  p.fallback_rate, i + 1 < pts.size() ? "," : "");
+                  p.fallback_rate, p.filter_ms, p.invalid_ids, p.duplicate_ids, p.short_results,
+                  i + 1 < pts.size() ? "," : "");
     f << line;
   }
   f << "  ]\n}\n";
@@ -274,6 +299,7 @@ int main(int argc, char** argv) {
             d.queries.row(q), d.base.row(static_cast<size_t>(gt.row(q)[j])), d.base.dim);
     bool exact;
     pts.push_back(run_point(a, d, nullptr, eval::Regime::None, 1000, nullptr, gd, nullptr, &exact));
+    warn_checks(pts[0]);
     std::printf("official GT match (recall@%zu, ties by distance): %.4f  %s\n", a.k, pts[0].recall,
                 pts[0].recall >= 0.999 ? "PASS (>= 0.999)" : "FAIL");
     write_json(a, d, pts);
@@ -322,6 +348,7 @@ int main(int argc, char** argv) {
     pts.push_back(run_point(ar, d, hnsw.get(), r, t, r == eval::Regime::Indep ? nullptr : &ncl, gd,
                             &card, &exact));
     all_exact = all_exact && exact;
+    warn_checks(pts.back());
     std::printf("%-5s t=%-4u recall=%.4f qps=%.1f mean|S|=%.0f budget_hit=%.2f fallback=%.2f %s\n",
                 rname.c_str(), t, pts.back().recall, pts.back().qps, pts.back().mean_card,
                 pts.back().budget_hit_rate, pts.back().fallback_rate,
