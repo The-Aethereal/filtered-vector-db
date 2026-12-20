@@ -85,6 +85,11 @@ target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
 
+add_executable(crash_harness tools/crash_harness.cc)
+target_link_libraries(crash_harness PRIVATE vecdb_core)
+vecdb_set_warnings(crash_harness)
+vecdb_set_sanitizers(crash_harness)
+
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
   foreach(bm bm_smoke bm_bitmap)
