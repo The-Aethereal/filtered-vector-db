@@ -13,6 +13,9 @@ Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (d
 - Fill README/DESIGN/INTERVIEW_PREP placeholders from those results; teach-back when A is back.
 
 ## Day checklist
+- [x] Day 9 sweep (SIFT100k, 1000 q): knee as predicted (d̄=19.75, 1/d̄=5%). indep: s=10% one giant component (largest 0.81, reach 0.52–0.74) → strict recall 0.589; s=1% fragmented (894 comps) → strict falls back; s=50% giant 0.9995 → strict 0.964. corr: pass_deg 4.6–12.7 ≫ d̄·s, strict ≥ 0.993 at all s. results/day09_*.json + day09_summary.md (laptop)
+- [x] Day 11 SIMD end to end (SIFT100k efC=200): build 20.95 → 13.89 s (1.51×), QPS @ef=100 7354 → 9612 (1.31×), recall identical
+- [x] Gate 2 run: all PASS except permissive s=1% (0.771: budget hit with k results kept) → fixed: budget hit ⇒ Pre fallback (roadmap rule); rerun pending
 - [x] Day 7: VecDB v0 (db.cc, pimpl): Open = ReplayWal + new segment at last+1; Insert/Remove = lock → validate → WAL → apply; poison on WAL I/O error or apply failure; one mutex (Day 13: shared_mutex); Strategy ignored in v0
 - [x] Day 7 tests: basics, Gate 1 scaled (20k×16, reopen without checkpoint → identical ids/order/dists, also filtered), torn tail, poison + recovery, restart twice
 - [x] Gate 1 PASS on SIFT100k (2026-12-20): 100k inserts 31.5 s (sync=none), reopen+replay 34.6 s, WAL 53.7 MiB, 1000 queries identical

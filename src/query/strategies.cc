@@ -81,8 +81,23 @@ std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const fl
     if (s == Strategy::TraverseStrict) {
       out = idx.search(q, k, ef, bits, FilterMode::Strict, st);
     } else {
-      out = idx.search(q, k, ef, bits, FilterMode::Permissive, st,
+      // A search that hit its budget stopped early: its results may be far from the true top-k
+      // even when there are k of them (SIFT100k, s = 1%: recall 0.77). The roadmap rule is
+      // "stop at the budget, then the planner falls back to pre-filter", so treat it like too
+      // few results.
+      SearchStats local;
+      out = idx.search(q, k, ef, bits, FilterMode::Permissive, &local,
                        budget ? budget : 2 * static_cast<uint64_t>(card));
+      if (st) {
+        st->dist_comps += local.dist_comps;
+        st->hops += local.hops;
+        st->visited += local.visited;
+        st->budget_hit = st->budget_hit || local.budget_hit;
+      }
+      if (local.budget_hit) {
+        if (st) st->fallback = true;
+        return pre(idx, q, k, passing, st);
+      }
     }
   }
   if (out.size() < want) {

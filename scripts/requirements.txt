@@ -1,0 +1,5 @@
+# Python tools for data prep, references and charts (not used by the C++ engine).
+# pip install -r scripts/requirements.txt
+numpy
+matplotlib          # charts (scripts fall back to markdown tables without it)
+hnswlib             # referee only: scripts/hnswlib_ref.py (VectorForge rule: never in the engine)

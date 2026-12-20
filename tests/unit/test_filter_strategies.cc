@@ -163,6 +163,11 @@ TEST(FilterStrategies, PermissiveStopsAtBudgetAndFallbackFillsResults) {
     if (st.budget_hit) {
       ++hits;
       EXPECT_TRUE(st2.budget_hit);
+      // Budget hit => the planner falls back to Pre, so the result is exact.
+      EXPECT_TRUE(st2.fallback);
+      auto exact = search_filtered(Strategy::Pre, *fx().idx, fx().q(qi), kK, 1000, S, nullptr);
+      ASSERT_EQ(got.size(), exact.size());
+      for (size_t j = 0; j < got.size(); ++j) EXPECT_EQ(got[j].id, exact[j].id);
     }
   }
   EXPECT_GT(hits, 0u);  // ef = 1000 never fills with ~30 matches, so the budget must fire

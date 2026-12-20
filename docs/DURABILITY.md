@@ -146,17 +146,19 @@ Unit tests (all under `tests/unit/`; each name is a GoogleTest `Suite.Test`):
 | `test_checkpoint.cc` | Snapshot + WAL replay byte-identical to a no-crash run; corrupt newest snapshot falls back to previous + retained WAL; single corrupted snapshot recovers from the whole WAL; retention keeps 2 snapshots and needed segments; `RecordingEnvShowsDurableOrderBeforeAnyDeletion`; `PowerLossDuringCheckpointKeepsEverySyncedRecord`; `PowerLossAroundSnapshotDirSyncKeepsEverySyncedRecord`; WAL sync failure poisons and writes no snapshot; poisoned DB refuses checkpoint. |
 | `test_db.cc` | End to end: reopen gives identical results (Gate 1); `TornTailOnReopen`; `PoisonOnSyncFailureThenRecover` and `PoisonOnAppendFailure`; restarting twice chains segments. |
 
-Planned (being written; **not yet run, no results claimed**):
+Measured (2026-12-20, i9-13900H laptop, WSL2 Ubuntu, ext4 inside `~`, release build):
 
-* **kill -9 crash harness.** A child process inserts/deletes random records and reports each ack to
-  the parent over a pipe; the parent kills it at a random moment and reopens the DB. Checks:
-  every acked record present with the right vector and attrs, no phantom ids, the same query
-  results as a reference model. *Done when:* 500 random `kill -9` runs plus 20 runs at dim 128,
-  0 lost, 0 phantom. Proves process-crash safety only.
-* **Power-loss loop.** Random workloads on `FaultInjectionEnv`, with `SimulatePowerLoss(seed)` at a
-  random point, including inside `Checkpoint`, with random injected sync/append failures; recover
-  and compare with the model of synced records. *Done when:* 1,000 simulated power losses, 0 lost,
-  0 phantom. Proves ordering under the append-only model, not real hardware.
+* **kill -9 crash harness** (`tools/crash_harness.cc`, `scripts/crash_loop.sh`). A child process
+  inserts/removes/checkpoints (EveryRecord) and reports each op before and after its ack over a
+  pipe; the parent SIGKILLs it at a random moment, reopens in-process and checks every acked record
+  (exact `Strategy::Pre` lookup), no phantom ids, acked removes absent.
+  **Result: 500 runs at dim 16 + 20 at dim 128, 114,131 acked ops, 2,281 acked checkpoints,
+  37 kills landed inside Checkpoint — 0 lost, 0 phantom: PASS.**
+* **Power-loss loop** (`tools/powerloss_loop.cc`, `tools/powerloss_lib.h`). Random workloads on
+  `FaultInjectionEnv` under EveryRecord and EveryN, random injected sync/append failures, then
+  `SimulatePowerLoss(seed)`; the recovered live set must equal the model after some prefix of the
+  attempted ops that is ≥ everything guaranteed durable.
+  **Result: 1,000 iterations × 2 policies, 0 violations (605 s): PASS.**
 
 The published claim is limited to: with `EveryRecord`, acked writes survive process crash
 (500 kill -9 runs) and simulated power loss (1,000 fault-injection runs), fsync ordering checked
