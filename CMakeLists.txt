@@ -37,12 +37,20 @@ add_library(vecdb_core
   src/storage/recording_env.cc
   src/storage/fault_env.cc
   src/db/db.cc
+  src/db/c_api.cc
 )
 target_include_directories(vecdb_core
   PUBLIC ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)  # src/: internal headers (student project)
 target_link_libraries(vecdb_core PUBLIC roaring::roaring)
 vecdb_set_warnings(vecdb_core)
 vecdb_set_sanitizers(vecdb_core)
+
+# ---- C API shared library (python/vecdb.py loads libvecdb_c.so via ctypes) ----
+add_library(vecdb_c SHARED src/db/c_api.cc)
+set_target_properties(vecdb_core vecdb_c PROPERTIES POSITION_INDEPENDENT_CODE ON)  # core is linked into the .so
+target_link_libraries(vecdb_c PRIVATE vecdb_core)
+vecdb_set_warnings(vecdb_c)
+vecdb_set_sanitizers(vecdb_c)
 
 # ---- tests ----
 if(VECDB_BUILD_TESTS)
@@ -76,6 +84,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_cost_table.cc
     tests/unit/test_filter_parse.cc
     tests/unit/test_powerloss.cc
+    tests/unit/test_c_api.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
