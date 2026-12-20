@@ -135,7 +135,7 @@ Point run_point(const Args& a, const Data& d, eval::Regime r, uint32_t t, const 
   for (size_t qi = 0; qi < nq; ++qi) {
     const int32_t nc = ncl ? ncl->row(qi)[0] : 0;
     const int32_t* qc = d.query_clusters.n ? d.query_clusters.row(qi) : nullptr;
-    auto mask = eval::build_mask(r, t, d.attrs, qc, d.query_clusters.dim, nc);
+    auto mask = eval::build_mask(r, t, d.base.n, d.attrs, qc, d.query_clusters.dim, nc);
     size_t card = 0;
     for (uint8_t m : mask) card += m;
     card_sum += static_cast<double>(card);

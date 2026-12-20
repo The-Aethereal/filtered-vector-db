@@ -3,6 +3,7 @@
 #include <random>
 #include <vector>
 
+#include "eval/filters.h"
 #include "eval/recall.h"
 #include "index/brute_force.h"
 
@@ -65,4 +66,11 @@ TEST(Recall, DividesByMinKAndCard) {
   std::vector<Neighbor> found = {{1, 1.f}, {2, 2.f}};
   EXPECT_DOUBLE_EQ(eval::recall_at_k(found, gt, 10, 2), 1.0);  // only 2 pass
   EXPECT_DOUBLE_EQ(eval::recall_at_k({}, gt, 10, 0), 1.0);     // nothing passes
+}
+
+TEST(Filters, NoRegimeMaskCoversAllVectorsWithoutAttrs) {
+  io::IntVecs no_attrs;  // official / unfiltered runs load no attributes
+  auto m = eval::build_mask(eval::Regime::None, 1000, 50, no_attrs, nullptr, 0, 0);
+  ASSERT_EQ(m.size(), 50u);
+  for (auto x : m) EXPECT_EQ(x, 1);
 }
