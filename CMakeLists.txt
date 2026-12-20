@@ -23,6 +23,7 @@ add_library(vecdb_core
   src/query/strategies.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
+  src/meta/filter_parse.cc
   src/storage/snapshot.cc
   src/storage/crc32c.cc
   src/storage/wal_writer.cc
@@ -56,6 +57,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_db.cc
     tests/unit/test_snapshot.cc
     tests/unit/test_checkpoint.cc
+    tests/unit/test_filter_parse.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
@@ -84,6 +86,11 @@ add_executable(gate1 tools/gate1.cc)
 target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
+
+add_executable(vecdb tools/vecdb_cli.cc)
+target_link_libraries(vecdb PRIVATE vecdb_core)
+vecdb_set_warnings(vecdb)
+vecdb_set_sanitizers(vecdb)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
