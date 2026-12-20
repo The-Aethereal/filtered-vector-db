@@ -110,7 +110,7 @@ TEST_F(DbTest, Basics) {
   ASSERT_EQ(hits.size(), 1u);
   EXPECT_EQ(hits[0].first, 7u);
   EXPECT_TRUE(db->Checkpoint().ok());
-  EXPECT_EQ(db->Compact().code(), Status::Code::kNotImplemented);
+  EXPECT_TRUE(db->Compact().ok());  // implemented by Day 14 (was NotImplemented in v0)
 }
 
 TEST_F(DbTest, Gate1ReopenGivesIdenticalResults) {
