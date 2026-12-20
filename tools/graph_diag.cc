@@ -2,6 +2,7 @@
 //
 //   graph_diag --dataset sift100k [--data-dir data] [--M 16] [--efc 100] [--ef 10,50,100,200]
 //              [--queries 1000] [--k 10] [--out results/<file>.json]
+//              [--metric l2|ip|cosine]
 //              [--no-recall]   # profiling: skip brute-force ground truth (recall prints 0), no
 //              JSON
 //   graph_diag --synthetic 10000 --dim 32       # Gaussian data, no files needed
@@ -48,6 +49,7 @@ struct Args {
   std::string dataset = "sift100k", data_dir = "data", out, save_snapshot, load_snapshot;
   size_t synthetic = 0, queries = 1000, k = 10;
   bool no_recall = false;
+  Metric metric = Metric::L2;
   uint32_t dim = 32, M = 16, efc = 100;
   std::vector<size_t> efs = {10, 50, 100, 200};
 };
@@ -76,6 +78,16 @@ Args parse(int argc, char** argv) {
       a.queries = std::stoul(val());
     } else if (k == "--k") {
       a.k = std::stoul(val());
+    } else if (k == "--metric") {
+      const std::string m = val();
+      if (m == "l2")
+        a.metric = Metric::L2;
+      else if (m == "ip")
+        a.metric = Metric::InnerProduct;
+      else if (m == "cosine")
+        a.metric = Metric::Cosine;
+      else
+        die("--metric must be l2, ip or cosine");
     } else if (k == "--no-recall") {
       a.no_recall = true;
     } else if (k == "--save-snapshot") {
@@ -174,7 +186,7 @@ int main(int argc, char** argv) {
     }
     name = a.dataset;
   }
-  const DistFn dist = l2_sq(detect_simd());
+  const DistFn dist = dist_for(a.metric, detect_simd());
   HnswParams p;
   p.M = a.M;
   p.M0 = 2 * a.M;

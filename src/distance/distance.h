@@ -9,11 +9,14 @@ using DistFn = float (*)(const float* a, const float* b, size_t dim);
 enum class Metric { L2, InnerProduct, Cosine };
 enum class SimdLevel { Scalar, AVX2, NEON };
 
-SimdLevel detect_simd();    // Scalar until Day 11
-DistFn l2_sq(SimdLevel);    // squared L2 for ranking; Euclidean distance = sqrt(l2_sq)
-DistFn neg_dot(SimdLevel);  // -dot(a, b), so smaller is closer
+SimdLevel detect_simd();             // Scalar until Day 11
+DistFn l2_sq(SimdLevel);             // squared L2 for ranking; Euclidean distance = sqrt(l2_sq)
+DistFn neg_dot(SimdLevel);           // -dot(a, b), so smaller is closer
+DistFn cosine_dist(SimdLevel);       // 1 - cos(a, b); 1.0 if either vector is all zeros
+DistFn dist_for(Metric, SimdLevel);  // L2 -> l2_sq, InnerProduct -> neg_dot, Cosine -> cosine_dist
 
 float l2_sq_scalar(const float* a, const float* b, size_t dim);
 float neg_dot_scalar(const float* a, const float* b, size_t dim);
+float cosine_dist_scalar(const float* a, const float* b, size_t dim);
 
 }  // namespace vecdb
