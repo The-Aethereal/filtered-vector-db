@@ -97,7 +97,7 @@ if(VECDB_BUILD_TESTS)
   vecdb_set_warnings(vecdb_tests)
   vecdb_set_sanitizers(vecdb_tests)
   include(GoogleTest)
-  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30)
+  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 600)  # a hang fails, never blocks forever
 endif()
 
 # ---- tools ----

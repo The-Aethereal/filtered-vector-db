@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <set>
@@ -91,30 +92,52 @@ TEST_F(ConcurrencyTest, ReadersWhileWriterInsertsRemovesCheckpoints) {
     });
   }
 
+  // One checkpoint per 50 acked inserts. An unpaced loop starved the writer: each checkpoint
+  // holds writer_mutex across several fsyncs, std::mutex is not fair, and on a slow-fsync disk
+  // (WSL2) the checkpointer re-took the lock before the writer ever woke (test hung for 30+ min).
+  std::atomic<uint64_t> inserted{0};
   std::thread checkpointer([&] {
+    uint64_t next = 50;
     while (!stop.load(std::memory_order_acquire)) {
+      if (inserted.load(std::memory_order_acquire) < next) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        continue;
+      }
       if (!db->Checkpoint().ok()) failures.fetch_add(1);
-      std::this_thread::yield();
+      next += 50;
     }
   });
 
   // The single writer thread (also the test thread): acked inserts must be visible at once.
   std::set<VecId> expect_live;
   for (uint64_t id = 0; id < kN; ++id) {
-    ASSERT_TRUE(db->Insert(id, RandVec(id + 1000000), {}).ok());
+    if (!db->Insert(id, RandVec(id + 1000000), {}).ok()) {
+      ADD_FAILURE() << "insert " << id;  // no ASSERT here: threads must be joined first
+      break;
+    }
+    inserted.store(id + 1, std::memory_order_release);
     expect_live.insert(id);
     auto r = db->Search(RandVec(id + 1000000), 5, True{});
-    ASSERT_FALSE(is_error(r));
+    if (is_error(r)) {
+      ADD_FAILURE() << "search failed";
+      break;
+    }
     bool found = false;
     for (const auto& p : std::get<Hits>(r)) found = found || p.first == id;
     EXPECT_TRUE(found) << "acked insert " << id << " not visible";
     if (id % 3 == 2) {
       const VecId victim = id - 1;
-      ASSERT_TRUE(db->Remove(victim).ok());
+      if (!db->Remove(victim).ok()) {
+        ADD_FAILURE() << "remove " << victim;
+        break;
+      }
       removed[victim].store(1, std::memory_order_release);
       expect_live.erase(victim);
       auto r2 = db->Search(RandVec(victim + 1000000), 10, True{});
-      ASSERT_FALSE(is_error(r2));
+      if (is_error(r2)) {
+        ADD_FAILURE() << "search failed";
+        break;
+      }
       for (const auto& p : std::get<Hits>(r2)) EXPECT_NE(p.first, victim) << "removed id returned";
     }
   }
