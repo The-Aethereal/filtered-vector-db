@@ -2,6 +2,9 @@
 
     python scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 100 --ef 10,50,100,200 --queries 1000
     python scripts/hnswlib_ref.py --synthetic 20000 --dim 32      # Gaussian data, no files needed
+    python scripts/hnswlib_ref.py --dataset sift1m --M 16 --efc 200 --save-index snaps/h1m.bin \
+        --out results/hnswlib_sift1m.json                          # same JSON shape as graph_diag
+    python scripts/hnswlib_ref.py --dataset sift1m --load-index snaps/h1m.bin   # skip the build
 
 hnswlib is ONLY used here, never in the engine (VectorForge rule). Needs: pip install hnswlib numpy.
 Built single-threaded (insert order = id order, like ours). hnswlib always uses the neighbour
@@ -9,8 +12,13 @@ heuristic (Alg. 4), so before our Day 5 its level-0 degree is expected to be LOW
 Degrees are read by parsing hnswlib's saved index file (it has no neighbour accessor).
 """
 import argparse
+import datetime
+import json
 import os
+import resource
+import socket
 import struct
+import subprocess
 import tempfile
 import time
 
@@ -51,19 +59,26 @@ def parse_index(path, dim):
     return entry, max_level, levels, degrees, maxM, maxM0
 
 
-def exact_knn(base, queries, k, chunk=200):
-    """Exact top-k by squared L2 (float64), ties by id."""
-    bn = (base.astype(np.float64) ** 2).sum(1)
+def exact_knn(base, queries, k, chunk=100, extra=50):
+    """Exact top-k by squared L2, ties by id: float32 matmul shortlist, float64 rerank."""
+    bn = (base.astype(np.float64) ** 2).sum(1).astype(np.float32)
     out = np.empty((len(queries), k), dtype=np.int64)
     for s in range(0, len(queries), chunk):
-        q = queries[s:s + chunk].astype(np.float64)
-        d = (q ** 2).sum(1)[:, None] - 2 * q @ base.T.astype(np.float64) + bn[None, :]
-        cand = np.argpartition(d, k + 20, axis=1)[:, :k + 20]
+        q = queries[s:s + chunk]
+        d = bn[None, :] - 2 * (q @ base.T)  # per-query constant dropped (does not change order)
+        cand = np.argpartition(d, k + extra, axis=1)[:, :k + extra]
         for j, row in enumerate(cand):
-            exact = ((base[row].astype(np.float64) - q[j]) ** 2).sum(1)
+            exact = ((base[row].astype(np.float64) - q[j].astype(np.float64)) ** 2).sum(1)
             order = np.lexsort((row, exact))[:k]
             out[s + j] = row[order]
     return out
+
+
+def sh(cmd):
+    try:
+        return subprocess.run(cmd, shell=True, capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return ""
 
 
 def main():
@@ -77,6 +92,10 @@ def main():
     ap.add_argument("--ef", default="10,50,100,200")
     ap.add_argument("--queries", type=int, default=1000)
     ap.add_argument("--k", type=int, default=10)
+    ap.add_argument("--save-index", default="", help="save the built hnswlib index here")
+    ap.add_argument("--load-index", default="", help="load an index instead of building")
+    ap.add_argument("--out", default="", help="results JSON (default results/<date>_hnswlib_<name>.json)")
+    ap.add_argument("--no-json", action="store_true")
     a = ap.parse_args()
 
     if a.synthetic:
@@ -94,16 +113,29 @@ def main():
     print(f"dataset={name} n={n} dim={dim} M={a.M} M0={2 * a.M} efC={a.efc} (hnswlib)")
 
     idx = hnswlib.Index(space="l2", dim=dim)
-    idx.init_index(max_elements=n, M=a.M, ef_construction=a.efc, random_seed=42)
-    idx.set_num_threads(1)
-    t0 = time.time()
-    idx.add_items(base, np.arange(n))
-    bs = time.time() - t0
-    print(f"build: {bs:.2f} s ({n / bs:.0f} inserts/s)")
+    if a.load_index:
+        t0 = time.time()
+        idx.load_index(a.load_index, max_elements=n)
+        bs = None
+        print(f"loaded {a.load_index}: {time.time() - t0:.2f} s (build time unknown)")
+    else:
+        idx.init_index(max_elements=n, M=a.M, ef_construction=a.efc, random_seed=42)
+        idx.set_num_threads(1)
+        t0 = time.time()
+        idx.add_items(base, np.arange(n))
+        bs = time.time() - t0
+        print(f"build: {bs:.2f} s ({n / bs:.0f} inserts/s)")
+    rss_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0  # KiB on Linux
+    print(f"peak RSS after build/load (recorded in JSON): {rss_mib:.0f} MiB")
 
     with tempfile.TemporaryDirectory() as td:
-        path = os.path.join(td, "h.bin")
-        idx.save_index(path)
+        path = a.save_index or os.path.join(td, "h.bin")
+        if not a.load_index:
+            idx.save_index(path)
+        elif a.save_index:
+            idx.save_index(path)
+        else:
+            path = a.load_index
         entry, top, levels, degrees, maxM, maxM0 = parse_index(path, dim)
     print(f"entry_point={entry} max_level={top}")
     print(f"{'level':<5} {'nodes':>10} {'share':>9} {'mean_deg':>9} {'min':>5} {'max':>5} {'cap':>7}")
@@ -114,13 +146,40 @@ def main():
     t0 = time.time()
     gt = exact_knn(base, queries, a.k)
     print(f"ground truth: {len(queries)} queries, {time.time() - t0:.2f} s")
+    pts = []
     for ef in [int(x) for x in a.ef.split(",")]:
         idx.set_ef(max(ef, a.k))
         t0 = time.time()
         labels, _ = idx.knn_query(queries, k=a.k)
         s = time.time() - t0
         hit = sum(len(set(labels[i]) & set(gt[i])) for i in range(len(queries)))
-        print(f"ef={ef:<5} recall@{a.k}={hit / (len(queries) * a.k):.4f} qps={len(queries) / s:.0f}")
+        rec = hit / (len(queries) * a.k)
+        pts.append({"ef": ef, "recall": round(rec, 6), "qps": round(len(queries) / s, 2),
+                    "mean_dc": None})
+        print(f"ef={ef:<5} recall@{a.k}={rec:.4f} qps={len(queries) / s:.0f}")
+
+    if a.no_json:
+        return
+    commit = sh("git rev-parse --short HEAD 2>/dev/null")
+    date = datetime.date.today().isoformat()
+    out = a.out or f"results/{date}_{commit or 'nogit'}_{name}_hnswlib_M{a.M}_efc{a.efc}.json"
+    doc = {
+        "run": {"tool": "hnswlib_ref.py", "date": date, "commit": commit,
+                "host": socket.gethostname(), "hnswlib": getattr(hnswlib, "__version__", ""),
+                "numpy": np.__version__, "simd": "hnswlib-auto"},
+        "params": {"dataset": name, "n": int(n), "dim": int(dim), "M": a.M, "M0": 2 * a.M,
+                   "ef_construction": a.efc, "queries": len(queries), "k": a.k,
+                   "selection": "heuristic", "threads": 1, "seed": 42},
+        "build": {"seconds": None if bs is None else round(bs, 3),
+                  "peak_rss_mib": round(rss_mib, 1)},
+        "levels": [{"level": l, "nodes": int(len(d)), "mean_deg": round(float(d.mean()), 4),
+                    "min": int(d.min()), "max": int(d.max())} for l, d in enumerate(degrees)],
+        "points": pts,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w") as f:
+        json.dump(doc, f, indent=1)
+    print(f"wrote {out}")
 
 
 if __name__ == "__main__":
