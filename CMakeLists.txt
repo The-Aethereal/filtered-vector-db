@@ -25,8 +25,10 @@ add_library(vecdb_core
   src/storage/storage_stubs.cc
   src/storage/crc32c.cc
   src/storage/wal_writer.cc
+  src/storage/wal_reader.cc
   src/storage/posix_env.cc
   src/storage/recording_env.cc
+  src/storage/fault_env.cc
   src/db/db.cc
 )
 target_include_directories(vecdb_core
@@ -47,6 +49,8 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_metadata.cc
     tests/unit/test_env.cc
     tests/unit/test_wal_writer.cc
+    tests/unit/test_wal_reader.cc
+    tests/unit/test_fault_env.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)

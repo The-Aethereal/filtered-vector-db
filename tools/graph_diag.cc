@@ -2,6 +2,8 @@
 //
 //   graph_diag --dataset sift100k [--data-dir data] [--M 16] [--efc 100] [--ef 10,50,100,200]
 //              [--queries 1000] [--k 10] [--out results/<file>.json]
+//              [--no-recall]   # profiling: skip brute-force ground truth (recall prints 0), no
+//              JSON
 //   graph_diag --synthetic 10000 --dim 32       # Gaussian data, no files needed
 //
 // Prints: build time, level histogram, mean / min / max degree per level (compare level 0 with
@@ -38,6 +40,7 @@ namespace {
 struct Args {
   std::string dataset = "sift100k", data_dir = "data", out;
   size_t synthetic = 0, queries = 1000, k = 10;
+  bool no_recall = false;
   uint32_t dim = 32, M = 16, efc = 100;
   std::vector<size_t> efs = {10, 50, 100, 200};
 };
@@ -66,6 +69,8 @@ Args parse(int argc, char** argv) {
       a.queries = std::stoul(val());
     } else if (k == "--k") {
       a.k = std::stoul(val());
+    } else if (k == "--no-recall") {
+      a.no_recall = true;
     } else if (k == "--out") {
       a.out = val();
     } else if (k == "--ef") {
@@ -201,8 +206,10 @@ int main(int argc, char** argv) {
   auto all = [](NodeId) { return true; };
   t0 = std::chrono::steady_clock::now();
   std::vector<std::vector<Neighbor>> gt(nq);
-  for (size_t q = 0; q < nq; ++q) gt[q] = bf.search(queries.row(q), a.k, all);
-  std::printf("ground truth: %zu queries, %.2f s\n", nq, secs_since(t0));
+  if (!a.no_recall) {
+    for (size_t q = 0; q < nq; ++q) gt[q] = bf.search(queries.row(q), a.k, all);
+    std::printf("ground truth: %zu queries, %.2f s\n", nq, secs_since(t0));
+  }
   std::vector<EfPoint> pts;
   for (size_t ef : a.efs) {
     double hit = 0;
@@ -222,7 +229,7 @@ int main(int argc, char** argv) {
     std::printf("ef=%-5zu recall@%zu=%.4f qps=%.0f mean_dc=%.0f\n", ef, a.k, pts.back().recall,
                 pts.back().qps, pts.back().mean_dc);
   }
-  if (a.synthetic && a.out.empty()) return 0;
+  if (a.no_recall || (a.synthetic && a.out.empty())) return 0;
 
   // Results JSON.
   const std::string commit = shell1("git rev-parse --short HEAD 2>/dev/null");
