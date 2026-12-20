@@ -2,16 +2,15 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 9 (roadmap day; see docs/PLAN.md)
+**Current day:** 16 (code through Day 18 drafted; real-data runs pending) (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 7 ↔ + Day 8 · A — code done (subagents, reviewed by Claude for B): VecDB v0; four filter strategies + budget.
+Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (docs/INTEGRATION_REPORT.md), 213 tests green (gcc debug/asan/release, clang, tsan subset).
 
 ## Next
-- Integration of ~35 parallel branches (wt-t*), then the human's SIFT runs (sweep_day09.sh etc.).
-- Day 9 · A — first sweep + graph_diag --components (union-find, d̄, directed reachability).
-- Teach-back (A explains the WAL reader, B explains HNSW insert) — when A is back.
+- Human (laptop): real-data runs — see "Laptop run list" in docs/INTEGRATION_REPORT.md / chat: sweep_day09.sh, planner/fit_cost, param sweep, scaling table, SIMD before/after, crash_loop.sh, powerloss_loop, gate2.
+- Fill README/DESIGN/INTERVIEW_PREP placeholders from those results; teach-back when A is back.
 
 ## Day checklist
 - [x] Day 7: VecDB v0 (db.cc, pimpl): Open = ReplayWal + new segment at last+1; Insert/Remove = lock → validate → WAL → apply; poison on WAL I/O error or apply failure; one mutex (Day 13: shared_mutex); Strategy ignored in v0
@@ -28,6 +27,7 @@ Day 7 ↔ + Day 8 · A — code done (subagents, reviewed by Claude for B): VecD
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-20 days 10–18: 44 parallel subagent branches + integration (prefetch, SIMD dispatch, planner v1/v2, deletes, compaction, locking, CLI, C API, fuzz, docs)
 - 2026-12-20 day08: filter strategies + budget (Sonnet subagent, reviewed)
 - 2026-12-20 day07: VecDB v0 + Gate 1 test + tools/gate1 (Sonnet subagent, reviewed; poison fix)
 - 2026-12-20 day06: WalReader + ReplayWal + reader-rule tests (by Claude for B)
@@ -35,4 +35,3 @@ Day 7 ↔ + Day 8 · A — code done (subagents, reviewed by Claude for B): VecD
 - 2026-12-20 day05: heuristic selection (connect + shrink), graph_diag results JSON (by Claude for B)
 - 2026-12-20 day04: WAL spec reviewed + approved (kMaxAttrs=16 format constant; CRC-valid invalid record = corruption) (by Claude for A)
 - 2026-12-20 day04: DONE — SIFT100k recall@10 0.9861 @ef=100; hnswlib_ref.py added
-- 2026-12-20 day04: HNSW insert (simple selection), back-links + shrink, graph_diag (by Claude for B)

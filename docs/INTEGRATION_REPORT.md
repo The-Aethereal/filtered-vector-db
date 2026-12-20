@@ -22,3 +22,12 @@ Fixed during integration: DbTest.Basics expected `Compact()` == NotImplemented; 
 - CMake: union of all lists; bm foreach = bm_smoke bm_bitmap bm_distance bm_hnsw bm_wal; src/db/c_api.cc compiled once for vecdb_c and into vecdb_tests (not vecdb_core); added CMAKE_POSITION_INDEPENDENT_CODE ON so libvecdb_c.so links the static CRoaring.
 - scripts/ground_truth.py, kmeans.py: t25 numpy rewrite + t28 raw_paths dataset lookup.
 - ADR: t27's metrics ADR renumbered 0005 -> 0012 (0005 stays WAL format v1); README index updated.
+
+## Follow-up (maintainer, 2026-12-20 evening)
+All 6 failures fixed without weakening any test; branches wt-t39..t44 merged; MIT LICENSE added.
+- Empty WAL segment: 0 bytes = `Clean` (nothing to truncate), 1–27 bytes = torn header. Spec (wal_format.md §5) and test updated.
+- Snapshot metadata/live bitmaps: new `read_bitmap_untrusted` (src/meta/roaring_util.h): size check → C `portable_deserialize_safe` (no throw) → `roaring_bitmap_internal_validate`. Fixes the heap overflow and the uncaught throw.
+- Power-loss loop + crash harness verified presence with an approximate search (Auto → budgeted permissive). Verification now uses exact `Strategy::Pre`.
+- Concurrency starvation: glibc `shared_mutex` prefers readers. Added a turnstile mutex (writer preference) via `Impl::ReadLock()/WriteLock()`.
+- Close() (wt-t40) ported to writer_mutex → state lock + SetPoison.
+Result: 213/213 pass on gcc debug, gcc asan, clang debug, release; tsan subset (Concurrency|Db|Checkpoint|Compaction) 25/25.

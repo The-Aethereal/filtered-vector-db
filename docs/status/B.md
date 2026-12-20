@@ -2,14 +2,15 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 9 (roadmap day; see docs/PLAN.md)
+**Current day:** 16 (code through Day 18 drafted; real-data runs pending) (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 8 · B — code done (Sonnet subagent, reviewed): snapshots (docs/snapshot_format.md), HnswIndex + MetadataStore save/load.
+Storage side through Day 18 integrated (2026-12-20): crash harness, power-loss loop, compaction, reader/writer locks (writer-preferring), dir LOCK + Close, fault-env truncate model, review fixes, DURABILITY.md.
 
 ## Next
-- Integration of the parallel branches (crash harness, power-loss loop, compaction, concurrency…), then real-data runs.
+- Human (laptop): `scripts/crash_loop.sh build/release/crash_harness ~/crash_loop` (500 + 20 runs) and `build/release/powerloss_loop --iters 1000` (Day 10 Done-when); bench_sync / bench_threads.
+- Record results in DURABILITY.md and README.
 
 ## Day checklist
 - [x] SectionWriter/Reader: header + section table + table CRC, per-section CRC; commit = snap.tmp → Sync → Close → Rename → SyncDir; reads stream into the caller's buffer (one SequentialFile, in-order; reopen for backwards)
@@ -24,6 +25,7 @@ Day 8 · B — code done (Sonnet subagent, reviewed): snapshots (docs/snapshot_f
 - No cluster access for A or B yet. Use the substitutes in docs/PLAN.md § Local-first.
 
 ## Log (newest first, max 8)
+- 2026-12-20 days 10–18 (B side) via parallel subagents + integration; 213 tests green
 - 2026-12-20 day08: snapshots + save/load (Sonnet subagent, reviewed)
 - 2026-12-20 day06: FaultInjectionEnv + tests; profiling draft (callgrind)
 - 2026-12-20 day05: CRC32C + WalWriter + tests
@@ -31,4 +33,3 @@ Day 8 · B — code done (Sonnet subagent, reviewed): snapshots (docs/snapshot_f
 - 2026-12-20 day03: MetadataStore + filter eval + differential test + benchmarks
 - 2026-12-20 day02: DONE — Gate 0 PASS on sift100k; official SIFT1M match 1.0000
 - 2026-12-20 day02: data contract + data scripts; Gate 0 synthetic PASS
-- 2026-12-20 day01: repo restructured to root; laptop env report added; test_vecs wired into the build
