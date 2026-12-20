@@ -5,6 +5,7 @@
 #include <map>
 #include <vector>
 
+#include "core/rng.h"
 #include "index/brute_force.h"
 #include "index/hnsw.h"
 
@@ -101,4 +102,128 @@ TEST(Hnsw, HashExtremesGiveFiniteLevels) {
   const int l = hnsw_level_from_hash(0, 16);           // smallest u = 2^-53, never 0
   EXPECT_GE(l, 0);
   EXPECT_LE(l, kMaxLevel);
+}
+
+// ---- Day 4: insert (simple selection) ----
+namespace {
+
+// Deterministic clustered data (own RNG, so libstdc++ and libc++ give the same points).
+std::vector<float> clustered(size_t n, uint32_t dim, size_t clusters, uint64_t seed) {
+  uint64_t s = seed;
+  auto uni = [&] { return static_cast<double>((splitmix64(s++) >> 11) + 1) * 0x1p-53; };
+  auto gauss = [&] {
+    return std::sqrt(-2.0 * std::log(uni())) * std::cos(6.283185307179586 * uni());
+  };
+  std::vector<float> c(clusters * dim), out(n * dim);
+  for (auto& x : c) x = static_cast<float>(10.0 * gauss());
+  for (size_t i = 0; i < n; ++i) {
+    const size_t k = splitmix64(s++) % clusters;
+    for (uint32_t d = 0; d < dim; ++d)
+      out[i * dim + d] = c[k * dim + d] + static_cast<float>(gauss());
+  }
+  return out;
+}
+
+std::unique_ptr<HnswIndex> build(const std::vector<float>& v, uint32_t dim, HnswParams p) {
+  const size_t n = v.size() / dim;
+  auto idx = std::make_unique<HnswIndex>(dim, p, &l2_sq_scalar, n);
+  for (size_t i = 0; i < n; ++i) EXPECT_EQ(idx->insert(v.data() + i * dim), static_cast<NodeId>(i));
+  return idx;
+}
+
+}  // namespace
+
+TEST(HnswInsert, EmptyAndSingleNode) {
+  HnswIndex idx(2, HnswParams{}, &l2_sq_scalar, 1);
+  const float q[2] = {0, 0};
+  EXPECT_TRUE(idx.search(q, 5, 10, [](NodeId) { return true; }, FilterMode::Strict).empty());
+  idx.insert(q);
+  EXPECT_EQ(idx.entry_point(), 0u);
+  EXPECT_EQ(idx.max_level(), idx.level(0));
+  auto r = idx.search(q, 5, 10, [](NodeId) { return true; }, FilterMode::Strict);
+  ASSERT_EQ(r.size(), 1u);
+  EXPECT_EQ(r[0].id, 0u);
+}
+
+TEST(HnswInsert, GraphInvariantsHold) {
+  const uint32_t dim = 16;
+  HnswParams p;
+  p.M = 8;
+  p.M0 = 16;
+  p.ef_construction = 50;
+  auto v = clustered(3000, dim, 20, 7);
+  auto idx = build(v, dim, p);
+  const size_t n = idx->size();
+  int top = 0;
+  for (size_t i = 0; i < n; ++i) top = std::max(top, idx->level(static_cast<NodeId>(i)));
+  EXPECT_EQ(idx->max_level(), top);
+  EXPECT_EQ(idx->level(idx->entry_point()), top);
+  std::vector<size_t> per_level(static_cast<size_t>(top) + 1, 0);
+  for (size_t i = 0; i < n; ++i)
+    for (int l = 0; l <= idx->level(static_cast<NodeId>(i)); ++l)
+      ++per_level[static_cast<size_t>(l)];
+  for (size_t i = 0; i < n; ++i) {
+    const auto id = static_cast<NodeId>(i);
+    for (int l = 0; l <= idx->level(id); ++l) {
+      auto nb = idx->neighbors(id, l);
+      ASSERT_LE(nb.size(), idx->max_degree(l));
+      if (per_level[static_cast<size_t>(l)] > 1) {
+        EXPECT_GE(nb.size(), 1u) << "isolated node " << id << " at level " << l;
+      }
+      std::vector<NodeId> s(nb.begin(), nb.end());
+      std::sort(s.begin(), s.end());
+      EXPECT_EQ(std::adjacent_find(s.begin(), s.end()), s.end()) << "duplicate link";
+      for (NodeId x : nb) {
+        EXPECT_NE(x, id) << "self-loop";
+        ASSERT_LT(x, n);
+        EXPECT_GE(idx->level(x), l) << "link to a node that has no layer " << l;
+      }
+      // Freed / unused slots are zero (byte-identical snapshots later).
+      for (size_t j = nb.size(); j < idx->max_degree(l); ++j) EXPECT_EQ(nb.data()[j], 0u);
+    }
+  }
+}
+
+TEST(HnswInsert, BuildIsDeterministic) {
+  const uint32_t dim = 8;
+  HnswParams p;
+  p.ef_construction = 40;
+  auto v = clustered(1000, dim, 10, 3);
+  auto a = build(v, dim, p), b = build(v, dim, p);
+  ASSERT_EQ(a->entry_point(), b->entry_point());
+  for (size_t i = 0; i < a->size(); ++i) {
+    for (int l = 0; l <= a->level(static_cast<NodeId>(i)); ++l) {
+      auto x = a->neighbors(static_cast<NodeId>(i), l), y = b->neighbors(static_cast<NodeId>(i), l);
+      ASSERT_TRUE(std::equal(x.begin(), x.end(), y.begin(), y.end()));
+    }
+  }
+}
+
+// Done-when proxy for CI (SIFT itself is only on B's laptop): recall@10 >= 0.95 at ef=100.
+// One Gaussian blob: simple selection reaches ~0.97 here. On well-separated clusters it plateaus
+// near 0.87 even at ef=1000 (no inter-cluster edges): that is the Day 5 heuristic's test.
+TEST(HnswInsert, RecallOnGaussianData) {
+  const uint32_t dim = 32;
+  const size_t n = 10000, nq = 200;
+  HnswParams p;
+  p.M = 16;
+  p.M0 = 32;
+  p.ef_construction = 100;
+  auto v = clustered(n + nq, dim, 1, 11);
+  std::vector<float> base(v.begin(), v.begin() + static_cast<long>(n * dim));
+  auto idx = build(base, dim, p);
+  BruteForce bf(base.data(), n, dim, &l2_sq_scalar);
+  auto all = [](NodeId) { return true; };
+  double hit = 0;
+  for (size_t q = 0; q < nq; ++q) {
+    const float* qv = v.data() + (n + q) * dim;
+    auto gt = bf.search(qv, 10, all);
+    auto r = idx->search(qv, 10, 100, all, FilterMode::Strict);
+    for (const auto& g : gt) {
+      for (const auto& x : r) hit += (x.id == g.id);
+    }
+  }
+  const double recall = hit / (nq * 10.0);
+  std::printf("recall@10 (n=%zu, M=16, efC=100, ef=100) = %.4f\n", n, recall);
+  EXPECT_GE(recall, 0.95);
 }

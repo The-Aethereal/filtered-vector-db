@@ -1,7 +1,9 @@
 // HNSW (Malkov & Yashunin, arXiv:1603.09320). Day 3: layout, stateless levels, search_layer.
-// insert (Day 4), heuristic selection (Day 5), filters (Day 8), save/load (Day 8) come later.
+// Day 4: insert with simple selection. Heuristic selection (Day 5), filters and save/load (Day 8)
+// come later.
 #include "index/hnsw.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -118,9 +120,56 @@ std::vector<Neighbor> HnswIndex::search_layer(const float* q, std::span<const Ne
   return out;
 }
 
+// Algorithm 1 with simple selection (keep the M nearest). Day 5 swaps in the heuristic (Alg. 4).
+NodeId HnswIndex::insert(const float* v) {
+  const NodeId id = add_node(v);
+  const int lvl = level(id);
+  if (max_level_ < 0) {  // first node
+    set_entry_point(id, lvl);
+    return id;
+  }
+  const float* q = vector(id);
+  std::vector<Neighbor> eps{{entry_, dist_(q, vector(entry_), dim_)}};
+  // Greedy descent (ef = 1) through the layers above the new node's level.
+  for (int l = max_level_; l > lvl; --l) eps = search_layer(q, eps, 1, l);
+
+  std::vector<NodeId> ids;
+  for (int l = std::min(lvl, max_level_); l >= 0; --l) {
+    auto w = search_layer(q, eps, p_.ef_construction, l);  // sorted nearest first, ties by id
+    // Simple selection: the M nearest (a new node links to M on every level, also level 0).
+    const size_t m = std::min<size_t>(w.size(), p_.M);
+    ids.clear();
+    for (size_t i = 0; i < m; ++i) ids.push_back(w[i].id);
+    set_neighbors(id, l, ids);
+    for (NodeId nb : ids) add_backlink(nb, id, l);
+    eps = std::move(w);
+  }
+  if (lvl > max_level_) set_entry_point(id, lvl);
+  return id;
+}
+
+// Adds `id` to nb's list at `level`; if the list is full, keeps the max_degree nearest to nb
+// (simple selection) and set_neighbors re-zeroes the freed slots.
+void HnswIndex::add_backlink(NodeId nb, NodeId id, int level) {
+  const auto cur = neighbors(nb, level);
+  const uint32_t cap = max_degree(level);
+  std::vector<NodeId> ids(cur.begin(), cur.end());
+  if (std::find(ids.begin(), ids.end(), id) != ids.end()) return;
+  ids.push_back(id);
+  if (ids.size() > cap) {
+    const float* base = vector(nb);
+    std::vector<Neighbor> c;
+    c.reserve(ids.size());
+    for (NodeId x : ids) c.push_back({x, dist_(base, vector(x), dim_)});
+    std::sort(c.begin(), c.end());
+    ids.resize(cap);
+    for (size_t i = 0; i < cap; ++i) ids[i] = c[i].id;
+  }
+  set_neighbors(nb, level, ids);
+}
+
 // ---- still stubs ----
-NodeId HnswIndex::insert(const float* v) { return add_node(v); }  // Day 4: links + descent
-void HnswIndex::save(SectionWriter&) const {}                     // Day 8
+void HnswIndex::save(SectionWriter&) const {}  // Day 8
 Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader&) {
   return Status::NotImplemented("HnswIndex::load");
 }

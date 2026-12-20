@@ -79,6 +79,7 @@ class HnswIndex {
                                      int level, SearchStats* st = nullptr) const;
 
  private:
+  void add_backlink(NodeId nb, NodeId id, int level);  // Day 4: back-link + shrink
   const uint32_t* list0(NodeId id) const { return level0_.data() + size_t{id} * (1 + p_.M0); }
   uint32_t* list0(NodeId id) { return level0_.data() + size_t{id} * (1 + p_.M0); }
 

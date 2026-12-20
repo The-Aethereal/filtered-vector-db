@@ -29,5 +29,4 @@ TEST(Interfaces, StubsReportNotImplemented) {
   EXPECT_TRUE(is_error(WalWriter::Create(nullptr, "x", 4, 1, SyncPolicy::EveryRecord)));
 }
 
-TEST(Interfaces, HnswNotYetImplemented) { GTEST_SKIP() << "Day 4 (A): insert"; }
-TEST(Interfaces, WalNotYetImplemented) { GTEST_SKIP() << "Days 4-6: Env, WAL writer/reader"; }
+TEST(Interfaces, WalNotYetImplemented) { GTEST_SKIP() << "Days 5-6: WAL writer/reader"; }
