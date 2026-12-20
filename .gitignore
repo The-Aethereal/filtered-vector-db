@@ -14,3 +14,5 @@ handoff.md
 .vscode/
 .cache/
 compile_commands.json
+*:Zone.Identifier
+*.pub
