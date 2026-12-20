@@ -96,7 +96,14 @@ std::vector<Neighbor> HnswIndex::search_layer(const float* q, std::span<const Ne
     if (best.size() >= ef && best.top() < c) break;
     cand.pop();
     ++hops;
-    for (NodeId nb : neighbors(c.id, level)) {
+    if (!cand.empty()) prefetch_list(cand.top().id, level);  // likely the next one expanded
+    const auto nbrs = neighbors(c.id, level);
+    for (size_t i = 0; i < std::min(kPrefetchAhead, nbrs.size()); ++i)
+      if (!vis->visited(nbrs[i])) prefetch_vector(nbrs[i]);
+    for (size_t i = 0; i < nbrs.size(); ++i) {
+      if (i + kPrefetchAhead < nbrs.size() && !vis->visited(nbrs[i + kPrefetchAhead]))
+        prefetch_vector(nbrs[i + kPrefetchAhead]);
+      const NodeId nb = nbrs[i];
       if (vis->visited(nb)) continue;
       vis->mark(nb);
       ++seen;

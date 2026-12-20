@@ -94,6 +94,30 @@ class HnswIndex {
   const uint32_t* list0(NodeId id) const { return level0_.data() + size_t{id} * (1 + p_.M0); }
   uint32_t* list0(NodeId id) { return level0_.data() + size_t{id} * (1 + p_.M0); }
 
+  // Software prefetch (Day 11). Pure hints: no effect on results or visit order.
+  static constexpr size_t kPrefetchAhead = 4;  // neighbour vectors fetched ahead of use
+  static void prefetch(const void* p) {
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_prefetch(p, 0, 3);
+#else
+    (void)p;
+#endif
+  }
+  // First cache lines of a vector (capped at 4 lines = 256 bytes; the HW prefetcher follows on).
+  void prefetch_vector(NodeId id) const {
+    const char* p = reinterpret_cast<const char*>(vector(id));
+    const size_t bytes = size_t{dim_} * sizeof(float);
+    for (size_t off = 0; off < bytes && off < 256; off += 64) prefetch(p + off);
+  }
+  // Neighbour list of `id` at `level` (count + ids; first line only).
+  void prefetch_list(NodeId id, int level) const {
+    if (level == 0) {
+      prefetch(list0(id));
+    } else if (level <= levels_[id]) {
+      prefetch(upper_[id].data() + size_t(level - 1) * (1 + p_.M));
+    }
+  }
+
   uint32_t dim_;
   HnswParams p_;
   DistFn dist_;
@@ -157,7 +181,14 @@ std::vector<Neighbor> HnswIndex::search_level0_filtered(const float* q, Neighbor
     if (best.size() >= ef && best.top() < c) break;
     cand.pop();
     ++st->hops;
-    for (NodeId nb : neighbors(c.id, 0)) {
+    if (!cand.empty()) prefetch_list(cand.top().id, 0);  // likely the next one expanded
+    const auto nbrs = neighbors(c.id, 0);
+    for (size_t i = 0; i < std::min(kPrefetchAhead, nbrs.size()); ++i)
+      if (!vis->visited(nbrs[i])) prefetch_vector(nbrs[i]);
+    for (size_t i = 0; i < nbrs.size(); ++i) {
+      if (i + kPrefetchAhead < nbrs.size() && !vis->visited(nbrs[i + kPrefetchAhead]))
+        prefetch_vector(nbrs[i + kPrefetchAhead]);
+      const NodeId nb = nbrs[i];
       if (vis->visited(nb)) continue;
       vis->mark(nb);
       ++st->visited;

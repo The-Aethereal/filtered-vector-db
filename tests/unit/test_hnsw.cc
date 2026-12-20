@@ -199,6 +199,27 @@ TEST(HnswInsert, BuildIsDeterministic) {
   }
 }
 
+// Two builds of the same data answer the same 200 queries with identical ids and distances
+// (guards the search path, incl. prefetching, against any hidden nondeterminism).
+TEST(HnswInsert, QueryResultsAreDeterministic) {
+  const uint32_t dim = 8;
+  HnswParams p;
+  p.ef_construction = 40;
+  auto v = clustered(1000, dim, 10, 3);
+  auto q = clustered(200, dim, 10, 9);
+  auto a = build(v, dim, p), b = build(v, dim, p);
+  auto all = [](NodeId) { return true; };
+  for (size_t i = 0; i < 200; ++i) {
+    auto x = a->search(q.data() + i * dim, 10, 50, all, FilterMode::Permissive);
+    auto y = b->search(q.data() + i * dim, 10, 50, all, FilterMode::Permissive);
+    ASSERT_EQ(x.size(), y.size());
+    for (size_t j = 0; j < x.size(); ++j) {
+      ASSERT_EQ(x[j].id, y[j].id);
+      ASSERT_EQ(x[j].dist, y[j].dist);
+    }
+  }
+}
+
 // Done-when proxy for CI (SIFT itself is only on B's laptop): recall@10 >= 0.95 at ef=100.
 // One Gaussian blob: heuristic selection gives ~0.98 here (hnswlib-level).
 TEST(HnswInsert, RecallOnGaussianData) {
