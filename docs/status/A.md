@@ -2,31 +2,35 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 7 (roadmap day; see docs/PLAN.md)
+**Current day:** 9 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 6 · A (crossover) — DONE (by Claude for B): WalReader (reader rule) + ReplayWal.
+Day 7 ↔ + Day 8 · A — code done (subagents, reviewed by Claude for B): VecDB v0; four filter strategies + budget.
 
 ## Next
-- Day 7 ↔ — VecDB v0: wire ReplayWal's apply into index + metadata on Open; Gate 1.
+- Human: `gate1 --dataset sift100k` (Gate 1) and the Day 8 bench_filtered runs (commands in chat / below).
+- Day 9 · A — first sweep + graph_diag --components (union-find, d̄, directed reachability).
+- Teach-back (A explains the WAL reader, B explains HNSW insert) — when A is back.
 
 ## Day checklist
-- [x] WalReader::Open validates the whole segment (rules 1–4, tail ≤ 9+MAX non-zero bytes, scan for a later valid record); corruption → Open fails with the offset
-- [x] ReplayWal: segments in LSN order, header lsn == file name, no gaps (from ≤ after_lsn+1), torn tail only in newest → truncate; torn-header newest segment → deleted
-- [x] Tests (13, ASan): truncation at every byte of the last 3 of 50 records; every bit of record 5's and record 49's payload_len → Corruption; bad last record + 4 KiB zeros → TornTail; bad then valid → Corruption; CRC-valid wrong lsn → Corruption; older-segment torn tail → Corruption; lsn gap; apply error stops replay
-- [x] Mutation check: disabling the later-valid-record scan fails the record-49 test
-- Day 5: SIFT100k efC=200 = hnswlib (0.9958 @100, 0.9999 @400, d̄0 19.75); build 41.5 s, RSS 118 MiB
+- [x] Day 7: VecDB v0 (db.cc, pimpl): Open = ReplayWal + new segment at last+1; Insert/Remove = lock → validate → WAL → apply; poison on WAL I/O error or apply failure; one mutex (Day 13: shared_mutex); Strategy ignored in v0
+- [x] Day 7 tests: basics, Gate 1 scaled (20k×16, reopen without checkpoint → identical ids/order/dists, also filtered), torn tail, poison + recovery, restart twice
+- [ ] Day 7 Gate 1 on SIFT100k (human: tools/gate1)
+- [x] Day 8: HnswIndex::search honours FilterMode + max_dist_comps (strict: never visits failing nodes except the entry; permissive: explores all, collects passing); src/query/strategies.h search_filtered(Pre/Post/Strict/Permissive), fallback to Pre if < min(k,|S|); SearchStats::fallback
+- [x] Day 8 tests: s=100% all = unfiltered top-10; Pre = brute at 0.1–50%; 7-match filter → 7; permissive budget_hit; strict never returns failing nodes. Synthetic note: strict recall 0.35 at s=10% (islands — Day 9 percolation), ≥ 0.9 at 30%
+- [ ] Day 8 on SIFT100k (human): permissive at t=1 sets budget_hit
+- Earlier: Day 5 SIFT100k efC=200 = hnswlib (0.9958 @100, d̄0 19.75); SIFT1M 0.952 @ef=100
 
 ## Blockers / open questions
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-20 day08: filter strategies + budget (Sonnet subagent, reviewed)
+- 2026-12-20 day07: VecDB v0 + Gate 1 test + tools/gate1 (Sonnet subagent, reviewed; poison fix)
 - 2026-12-20 day06: WalReader + ReplayWal + reader-rule tests (by Claude for B)
 - 2026-12-20 day05: DONE — SIFT100k efC=200 matches hnswlib (0.9958 @100, d̄0 19.75)
 - 2026-12-20 day05: heuristic selection (connect + shrink), graph_diag results JSON (by Claude for B)
 - 2026-12-20 day04: WAL spec reviewed + approved (kMaxAttrs=16 format constant; CRC-valid invalid record = corruption) (by Claude for A)
 - 2026-12-20 day04: DONE — SIFT100k recall@10 0.9861 @ef=100; hnswlib_ref.py added
 - 2026-12-20 day04: HNSW insert (simple selection), back-links + shrink, graph_diag (by Claude for B)
-- 2026-12-20 day03: HNSW layout, levels, visited pool, search_layer + tests (by Claude for B)
-- 2026-12-20 day02: DONE — Gate 0 PASS on sift100k; official SIFT1M match 1.0000
