@@ -13,6 +13,7 @@ set(VECDB_SANITIZE "" CACHE STRING "Sanitizer: '', 'address' (ASan+UBSan) or 'th
 
 include(cmake/Warnings.cmake)
 include(cmake/Sanitizers.cmake)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)  # libvecdb_c.so links the static core + CRoaring
 include(cmake/Dependencies.cmake)   # GoogleTest, Google Benchmark, CRoaring (FetchContent)
 
 # ---- core library (grows module by module: core, distance, index, meta, storage, query, db) ----
@@ -38,7 +39,6 @@ add_library(vecdb_core
   src/storage/recording_env.cc
   src/storage/fault_env.cc
   src/db/db.cc
-  src/db/c_api.cc
 )
 target_include_directories(vecdb_core
   PUBLIC ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)  # src/: internal headers (student project)
@@ -87,6 +87,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_filter_parse.cc
     tests/unit/test_powerloss.cc
     tests/unit/test_c_api.cc
+    src/db/c_api.cc  # also built into libvecdb_c.so; compiled here so the test can link it
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
