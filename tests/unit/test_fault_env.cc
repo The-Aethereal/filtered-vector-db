@@ -214,4 +214,73 @@ TEST_F(FaultEnvTest, FailAfterNCountsCalls) {
 }
 
 }  // namespace
+
+TEST_F(FaultEnvTest, UnsyncedTruncateIsRestoredOnPowerLoss) {
+  fenv_->set_truncate_loss(FaultInjectionEnv::TruncateLoss::kAlwaysRestore);
+  Durable("t", Data(100, 'a'));
+  ASSERT_TRUE(fenv_->Truncate(P("t"), 40).ok());
+  EXPECT_EQ(Read(P("t")).size(), 40u);
+  ASSERT_TRUE(fenv_->SimulatePowerLoss(1).ok());
+  EXPECT_EQ(Read(P("t")), Data(100, 'a'));
+}
+
+TEST_F(FaultEnvTest, SyncedTruncateIsDurable) {
+  fenv_->set_truncate_loss(FaultInjectionEnv::TruncateLoss::kAlwaysRestore);
+  Durable("t", Data(100, 'a'));
+  ASSERT_TRUE(fenv_->Truncate(P("t"), 40).ok());
+  std::unique_ptr<WritableFile> f;
+  ASSERT_TRUE(fenv_->NewAppendableFile(P("t"), &f).ok());
+  ASSERT_TRUE(f->Sync().ok());
+  ASSERT_TRUE(f->Close().ok());
+  ASSERT_TRUE(fenv_->SimulatePowerLoss(1).ok());
+  EXPECT_EQ(Read(P("t")), Data(40, 'a'));
+}
+
+TEST_F(FaultEnvTest, ReopenWithoutSyncKeepsTruncatePending) {
+  fenv_->set_truncate_loss(FaultInjectionEnv::TruncateLoss::kAlwaysRestore);
+  Durable("t", Data(100, 'a'));
+  ASSERT_TRUE(fenv_->Truncate(P("t"), 40).ok());
+  std::unique_ptr<WritableFile> f;
+  ASSERT_TRUE(fenv_->NewAppendableFile(P("t"), &f).ok());
+  ASSERT_TRUE(f->Close().ok());
+  ASSERT_TRUE(fenv_->SimulatePowerLoss(1).ok());
+  EXPECT_EQ(Read(P("t")), Data(100, 'a'));
+}
+
+TEST_F(FaultEnvTest, OTruncReopenIsNotDurableUntilSync) {
+  fenv_->set_truncate_loss(FaultInjectionEnv::TruncateLoss::kAlwaysRestore);
+  Durable("t", Data(100, 'a'));
+  std::unique_ptr<WritableFile> f;
+  ASSERT_TRUE(fenv_->NewWritableFile(P("t"), &f).ok());
+  ASSERT_TRUE(f->Append(Bytes(Data(10, 'b'))).ok());
+  ASSERT_TRUE(f->Close().ok());
+  ASSERT_TRUE(fenv_->SimulatePowerLoss(1).ok());
+  EXPECT_EQ(Read(P("t")), Data(100, 'a'));
+
+  ASSERT_TRUE(fenv_->NewWritableFile(P("t"), &f).ok());
+  ASSERT_TRUE(f->Append(Bytes(Data(10, 'b'))).ok());
+  ASSERT_TRUE(f->Sync().ok());
+  ASSERT_TRUE(f->Close().ok());
+  ASSERT_TRUE(fenv_->SimulatePowerLoss(2).ok());
+  EXPECT_EQ(Read(P("t")), Data(10, 'b'));
+}
+
+TEST_F(FaultEnvTest, RandomTruncateLossIsDeterministicAndBothOutcomesOccur) {
+  bool restored = false, truncated = false;
+  for (uint64_t seed = 0; seed < 32; ++seed) {
+    FaultInjectionEnv env(base_.get());
+    Durable("r", Data(100, 'a'));  // rewrites the file through fenv_, then use a fresh env below
+    std::unique_ptr<WritableFile> f;
+    ASSERT_TRUE(env.NewAppendableFile(P("r"), &f).ok());
+    ASSERT_TRUE(f->Close().ok());
+    ASSERT_TRUE(env.Truncate(P("r"), 40).ok());
+    ASSERT_TRUE(env.SimulatePowerLoss(seed, false).ok());
+    std::string got = Read(P("r"));
+    ASSERT_TRUE(got == Data(100, 'a') || got == Data(40, 'a'));
+    (got.size() == 100 ? restored : truncated) = true;
+  }
+  EXPECT_TRUE(restored);
+  EXPECT_TRUE(truncated);
+}
+
 }  // namespace vecdb

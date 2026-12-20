@@ -37,7 +37,11 @@ class FaultWritable final : public WritableFile {
     std::lock_guard<std::mutex> lock(env_->mu_);
     if (env_->TakeFault(&env_->sync_countdown_)) return Status::IOError("injected sync fault");
     Status s = base_->Sync();
-    if (s.ok()) st_->synced = st_->len;
+    if (s.ok()) {
+      st_->synced = st_->len;
+      st_->trunc_pending = false;
+      st_->old_durable.clear();
+    }
     return s;
   }
   Status Close() override { return base_->Close(); }
@@ -103,9 +107,13 @@ Status FaultInjectionEnv::WriteAll(const std::string& path, const std::string& b
 }
 
 Status FaultInjectionEnv::DurableBytes(const std::string& path, std::string* out) {
+  auto it = files_.find(path);
+  if (it != files_.end() && it->second->trunc_pending) {  // conservative: the pre-truncate bytes
+    *out = it->second->old_durable;
+    return Status::OK();
+  }
   Status s = ReadAll(path, out);
   if (!s.ok()) return s;
-  auto it = files_.find(path);
   if (it != files_.end()) out->resize(std::min<uint64_t>(out->size(), it->second->synced));
   return Status::OK();
 }
@@ -114,11 +122,26 @@ Status FaultInjectionEnv::Open(const std::string& path, bool truncate,
                                std::unique_ptr<WritableFile>* out) {
   std::lock_guard<std::mutex> lock(mu_);
   const bool existed = Exists(path);
+  std::string old_durable;
+  bool trunc_pending = false;
+  if (existed) {
+    auto prev = files_.find(path);
+    if (prev != files_.end() && prev->second->trunc_pending) {
+      trunc_pending = true;
+      old_durable = prev->second->old_durable;
+    } else if (truncate && base_->FileSize(path) > 0) {
+      Status d = DurableBytes(path, &old_durable);
+      if (!d.ok()) return d;
+      trunc_pending = true;  // O_TRUNC is not durable before a Sync
+    }
+  }
   std::unique_ptr<WritableFile> f;
   Status s = truncate ? base_->NewWritableFile(path, &f) : base_->NewAppendableFile(path, &f);
   if (!s.ok()) return s;
   auto st = std::make_shared<FileState>();
   if (!truncate) st->len = st->synced = base_->FileSize(path);
+  st->trunc_pending = trunc_pending;
+  st->old_durable = std::move(old_durable);
   files_[path] = st;
   if (!existed) {
     DirOp op{DirOp::kCreate, path, "", ParentDir(path), "", false, true, false, ""};
@@ -150,11 +173,22 @@ Status FaultInjectionEnv::List(const std::string& dir, std::vector<std::string>*
 
 Status FaultInjectionEnv::Truncate(const std::string& path, uint64_t size) {
   std::lock_guard<std::mutex> lock(mu_);
-  Status s = base_->Truncate(path, size);
   auto it = files_.find(path);
+  std::string old;
+  bool need_old = it != files_.end() && !it->second->trunc_pending && size < it->second->synced;
+  if (need_old) {
+    Status d = DurableBytes(path, &old);
+    if (!d.ok()) return d;
+  }
+  Status s = base_->Truncate(path, size);
   if (s.ok() && it != files_.end()) {
-    it->second->len = std::min(it->second->len, size);
-    it->second->synced = std::min(it->second->synced, size);
+    FileState& st = *it->second;
+    if (need_old) {
+      st.trunc_pending = true;
+      st.old_durable = std::move(old);
+    }
+    st.len = std::min(st.len, size);
+    st.synced = std::min(st.synced, size);
   }
   return s;
 }
@@ -211,6 +245,19 @@ Status FaultInjectionEnv::SimulatePowerLoss(uint64_t seed, bool keep_unsynced_pr
   for (auto& [path, st] : files_) {
     ++i;
     if (!Exists(path)) continue;
+    if (st->trunc_pending) {
+      bool restore = truncate_loss_ == TruncateLoss::kAlwaysRestore ||
+                     (splitmix64(seed ^ splitmix64(i + 0x7472756eULL)) & 1) != 0;
+      std::string old = std::move(st->old_durable);
+      st->trunc_pending = false;
+      st->old_durable.clear();
+      if (restore) {
+        Status s = WriteAll(path, old);
+        if (!s.ok()) return s;
+        st->len = st->synced = old.size();
+        continue;
+      }
+    }
     uint64_t keep = st->synced;
     if (keep_unsynced_prefix && st->len > st->synced) {
       uint64_t unsynced = st->len - st->synced;
