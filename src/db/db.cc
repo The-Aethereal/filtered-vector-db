@@ -2,7 +2,8 @@
 // Concurrency: one std::mutex serializes Insert, Remove and Search (Day 13 adds the shared_mutex).
 // Strategy is ignored: every search is "traverse permissive" with a live-and-filter predicate
 // (Day 8 adds the real strategies). Checkpoint (Day 9): snapshot + WAL rotation + retention; Open
-// recovers from the newest valid snapshot and replays the WAL after it. Compact is NotImplemented.
+// recovers from the newest valid snapshot and replays the WAL after it. Compact (Day 14): rebuild
+// from live nodes, snapshot = commit point.
 #include "vecdb/db.h"
 
 #include <algorithm>
@@ -415,6 +416,67 @@ Status VecDB::Checkpoint() {
   //     failure only leaves extra files behind.
   return d.Retention();
 }
-Status VecDB::Compact() { return Status::NotImplemented("VecDB::Compact (Day 8/9)"); }
+// Rebuilds the index and metadata from live nodes only (old NodeId order, so the result is
+// deterministic) with new dense NodeIds. The new snapshot (rename + SyncDir) is the commit point:
+// a crash before it recovers the old snapshot + WAL, a crash after it recovers the compacted
+// snapshot. The WAL rotation afterwards only bounds replay. The whole rebuild runs under the lock.
+// Note: an attribute never set on a node is stored as an explicit 0 in the new metadata.
+Status VecDB::Compact() {
+  Impl& d = *impl_;
+  std::lock_guard<std::mutex> lock(d.mu);
+  if (!d.poison.ok()) return d.poison;
+
+  // (1) Same as Checkpoint: every acked record must be in a WAL file before the snapshot.
+  if (Status s = d.wal->Sync(); !s.ok()) {
+    d.poison = s;
+    return s;
+  }
+  // (2) Build the new state off to the side; the old state stays untouched until it succeeds.
+  auto nindex = std::make_unique<HnswIndex>(
+      d.opts.dim, d.opts.hnsw, d.dist,
+      std::max<size_t>(1024, static_cast<size_t>(d.live.cardinality())));
+  auto nmeta = std::make_unique<MetadataStore>(d.opts.schema);
+  std::vector<VecId> n2i;
+  std::unordered_map<VecId, NodeId> i2n;
+  roaring::Roaring nlive;
+  n2i.reserve(d.live.cardinality());
+  std::vector<AttrValue> attrs(d.opts.schema.attrs.size());
+  for (uint32_t old : d.live) {  // ascending NodeId
+    const NodeId n = nindex->insert(d.index->vector(old));
+    if (n != n2i.size()) return Status::Corruption("compaction: node id out of sync");
+    for (size_t a = 0; a < attrs.size(); ++a)
+      attrs[a] = AttrValue{static_cast<AttrId>(a), d.meta->get(old, static_cast<AttrId>(a))};
+    nmeta->put(n, attrs);
+    n2i.push_back(d.node_to_id[old]);
+    i2n.emplace(d.node_to_id[old], n);
+    nlive.add(n);
+  }
+  // (3) Swap in, snapshot (commit point). On failure restore the old state: the WAL is untouched.
+  std::swap(d.index, nindex);
+  std::swap(d.meta, nmeta);
+  std::swap(d.node_to_id, n2i);
+  std::swap(d.id_to_node, i2n);
+  std::swap(d.live, nlive);
+  if (Status s = d.WriteSnapshot(); !s.ok()) {
+    std::swap(d.index, nindex);
+    std::swap(d.meta, nmeta);
+    std::swap(d.node_to_id, n2i);
+    std::swap(d.id_to_node, i2n);
+    std::swap(d.live, nlive);
+    return s;
+  }
+  // (4) WAL rotation, as in Checkpoint. A failure leaves the WAL state uncertain: poison.
+  if (d.wal_first_lsn != d.last_lsn + 1) {
+    auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
+                               d.opts.dim, d.last_lsn + 1, d.opts.sync);
+    if (is_error(w)) {
+      d.poison = std::get<Status>(w);
+      return d.poison;
+    }
+    d.wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
+    d.wal_first_lsn = d.last_lsn + 1;
+  }
+  return d.Retention();
+}
 
 }  // namespace vecdb
