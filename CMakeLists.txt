@@ -19,6 +19,7 @@ add_library(vecdb_core
   src/core/version.cc
   src/core/status.cc
   src/distance/scalar.cc
+  src/distance/avx2.cc
   src/index/hnsw.cc
   src/index/graph_stats.cc
   src/query/strategies.cc
@@ -44,6 +45,7 @@ if(VECDB_BUILD_TESTS)
   enable_testing()
   add_executable(vecdb_tests
     tests/unit/test_smoke.cc
+    tests/unit/test_distance.cc
     tests/unit/test_vecs.cc
     tests/unit/test_brute_force.cc
     tests/unit/test_interfaces.cc
@@ -89,7 +91,7 @@ vecdb_set_sanitizers(gate1)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
-  foreach(bm bm_smoke bm_bitmap)
+  foreach(bm bm_smoke bm_bitmap bm_distance)
     add_executable(${bm} bench/micro/${bm}.cc)
     target_link_libraries(${bm} PRIVATE vecdb_core benchmark::benchmark_main)
     vecdb_set_warnings(${bm})
