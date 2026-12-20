@@ -22,7 +22,7 @@ def load(d):
         p, run = j.get("params", {}), j.get("run", {})
         for pt in j.get("points", []):
             rows.append(dict(dataset=p.get("dataset"), n=p.get("n"), strategy=p.get("strategy"),
-                             ef=(p.get("ef") if p.get("strategy") != "brute" else 0),
+                             ef=(pt.get("ef", p.get("ef")) if p.get("strategy") not in ("brute", "pre") else 0),
                              regime=pt["regime"], t=pt["t"], recall=pt["recall"], qps=pt["qps"],
                              mean_dc=pt["mean_dc"], mean_card=pt["mean_card"],
                              budget=pt.get("budget_hit_rate", 0.0), fallback=pt.get("fallback_rate", 0.0),

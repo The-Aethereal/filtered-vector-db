@@ -14,7 +14,7 @@ Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (d
 
 ## Day checklist
 - [x] Day 13 sweep SIFT100k (results/day13): 5 strategies × indep/corr/anti × 5 s. Anti breaks traversal (permissive 30k DCs at s=10% vs Pre 10k); corr keeps strict connected (0.996 @ 7451 QPS at s=10%, 4× Pre)
-- [x] Planner v1 found wrong 3.9×/2.5×/8–10× (indep 10%, corr 1%, anti 1–10%) + per-query d̄ sampling → planner v2 (local zero-DC probe, cached d̄, Pre cutoff 6·ef·d̄ calibrated: scan ≈3.5× cheaper per vector than graph DCs); permissive budget |S|/2. Re-measure pending
+- [x] Planner v1 found wrong 3.9×/2.5×/8–10× (indep 10%, corr 1%, anti 1–10%) + per-query d̄ sampling → planner v2 (local zero-DC probe, cached d̄, Pre cutoff 6·ef·d̄ calibrated: scan ≈3.5× cheaper per vector than graph DCs); permissive budget |S|/2. Re-measured: v2 within 1.25× of the best fixed strategy at all 15 points, recall ≥ 0.993 (v1: up to 10.6× slower) — results/day13/planner_v2.md
 - [x] Threads (SIFT100k, ef=100): 1/2/4/8 → 11.0k/21.4k/36.5k/46.0k QPS (4.2× at 8; i9 P+E cores); p99 159→282 µs
 - [x] Param sweep SIFT100k (results/param_sweep/param_sweep.md; run 2-way parallel → QPS ±10 %, compare by mean DC): M=16/efC=200 is the sweet spot (0.9958 @ef=100, 1410 DC); efC 200→400 ≈ 2× build for ≤ +0.003 recall; M=32 only wins at ≥ 0.999
 - [x] Scaling (results/scaling/scaling.md): N=1k/10k/100k/1M build 0/0.8/18.8/328 s, RSS 5/15/117/1139 MiB, recall@10 @ef=100 1.000/0.9995/0.9958/0.9810. SIFT1M 0.981 confirmed on the Day 8 snapshot (same graph, current search: 0.9810, 1789 DC); the Day 5 "0.952" log came from the stale simple-selection binary (fewer DCs: 1656, same pattern as at 100k)
