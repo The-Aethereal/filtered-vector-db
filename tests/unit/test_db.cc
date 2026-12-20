@@ -109,7 +109,8 @@ TEST_F(DbTest, Basics) {
   hits = Search(*db, RandVec(7, 8), 1);
   ASSERT_EQ(hits.size(), 1u);
   EXPECT_EQ(hits[0].first, 7u);
-  EXPECT_EQ(db->Checkpoint().code(), Status::Code::kNotImplemented);
+  EXPECT_TRUE(db->Checkpoint().ok());
+  EXPECT_EQ(db->Compact().code(), Status::Code::kNotImplemented);
 }
 
 TEST_F(DbTest, Gate1ReopenGivesIdenticalResults) {

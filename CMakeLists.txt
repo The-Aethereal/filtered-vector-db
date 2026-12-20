@@ -55,6 +55,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_fault_env.cc
     tests/unit/test_db.cc
     tests/unit/test_snapshot.cc
+    tests/unit/test_checkpoint.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)

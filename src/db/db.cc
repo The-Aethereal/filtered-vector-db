@@ -1,25 +1,59 @@
 // VecDB v0 (Day 7): WAL-then-apply, replay on Open, poison on I/O failure.
 // Concurrency: one std::mutex serializes Insert, Remove and Search (Day 13 adds the shared_mutex).
 // Strategy is ignored: every search is "traverse permissive" with a live-and-filter predicate
-// (Day 8 adds the real strategies). No snapshots yet: Checkpoint and Compact are NotImplemented.
+// (Day 8 adds the real strategies). Checkpoint (Day 9): snapshot + WAL rotation + retention; Open
+// recovers from the newest valid snapshot and replays the WAL after it. Compact is NotImplemented.
 #include "vecdb/db.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <system_error>
 #include <unordered_map>
 
+#include "core/bytes.h"
 #include "meta/metadata_store.h"
 #include "roaring/roaring.hh"
 #include "storage/posix_env.h"
+#include "storage/section_ids.h"
+#include "storage/snapshot.h"
 
 namespace vecdb {
+namespace {
+
+// db/ snapshot sections (ids 300-399, see section_ids.h).
+constexpr uint32_t kSecDbMeta = 300;  // u32 dim, u32 metric, u32 n_attrs, u64 last_lsn, u64 n_nodes
+constexpr uint32_t kSecDbIdMap = 301;  // n_nodes x u64: NodeId -> VecId (live or tombstone)
+constexpr uint32_t kSecDbLive = 302;   // Roaring portable bytes: live NodeIds
+
+// "snap-<20 digits>.bin" -> lsn; false for anything else (snap.tmp, *.bad, ...).
+bool ParseSnapName(const std::string& n, uint64_t* lsn) {
+  if (n.size() != 29 || n.rfind("snap-", 0) != 0 || n.substr(25) != ".bin") return false;
+  const std::string digits = n.substr(5, 20);
+  if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
+    return false;
+  *lsn = std::stoull(digits);
+  return true;
+}
+// "wal-<20 digits>.log" -> first_lsn.
+bool ParseWalName(const std::string& n, uint64_t* lsn) {
+  if (n.size() != 28 || n.rfind("wal-", 0) != 0 || n.substr(24) != ".log") return false;
+  const std::string digits = n.substr(4, 20);
+  if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; }))
+    return false;
+  *lsn = std::stoull(digits);
+  return true;
+}
+
+}  // namespace
 
 struct VecDB::Impl {
   Options opts;
   std::unique_ptr<Env> owned_env;
   Env* env = nullptr;
+  DistFn dist = nullptr;
   std::unique_ptr<HnswIndex> index;
   std::unique_ptr<MetadataStore> meta;
   std::unique_ptr<WalWriter> wal;
@@ -27,7 +61,8 @@ struct VecDB::Impl {
   std::vector<VecId> node_to_id;                 // every node, live or tombstone
   roaring::Roaring live;                         // live NodeIds
   uint64_t last_lsn = 0;
-  Status poison;  // ok until the first WAL failure
+  uint64_t wal_first_lsn = 1;  // first_lsn of the open WAL segment
+  Status poison;               // ok until the first WAL failure
   std::mutex mu;
 
   // Shared by Insert and WAL replay: the in-memory effect of an Insert record.
@@ -48,6 +83,174 @@ struct VecDB::Impl {
     live.remove(it->second);
     id_to_node.erase(it);
     return Status::OK();
+  }
+
+  // Empty in-memory state (before a recovery attempt).
+  void Reset() {
+    index = std::make_unique<HnswIndex>(opts.dim, opts.hnsw, dist, 1024);
+    meta = std::make_unique<MetadataStore>(opts.schema);
+    id_to_node.clear();
+    node_to_id.clear();
+    live = roaring::Roaring();
+    last_lsn = 0;
+  }
+
+  // Index + metadata + db sections -> snap-<last_lsn>.bin (snap.tmp, Sync, Rename, SyncDir).
+  Status WriteSnapshot() {
+    SectionWriter w;
+    index->save(w);
+    meta->save(w);
+    ByteWriter m;
+    m.u32(opts.dim);
+    m.u32(static_cast<uint32_t>(opts.metric));
+    m.u32(static_cast<uint32_t>(opts.schema.attrs.size()));
+    m.u64(last_lsn);
+    m.u64(node_to_id.size());
+    w.add(kSecDbMeta, m.view());
+    ByteWriter ids;
+    for (VecId v : node_to_id) ids.u64(v);
+    w.add(kSecDbIdMap, ids.view());
+    live.runOptimize();
+    std::vector<std::byte> lb(live.getSizeInBytes());
+    live.write(reinterpret_cast<char*>(lb.data()));
+    w.add(kSecDbLive, lb);
+    return w.commit(env, opts.dir, last_lsn);
+  }
+
+  // Replaces the in-memory state with the snapshot at `path`; any failure -> error (caller Resets).
+  Status LoadSnapshot(const std::string& path) {
+    auto rr = SectionReader::open(env, path);
+    if (is_error(rr)) return std::get<Status>(rr);
+    SectionReader& r = std::get<SectionReader>(rr);
+    auto ir = HnswIndex::load(r, dist);
+    if (is_error(ir)) return std::get<Status>(ir);
+    auto mr = MetadataStore::load(r);
+    if (is_error(mr)) return std::get<Status>(mr);
+    auto bad = [&](const char* why) { return Status::Corruption(std::string(why) + ": " + path); };
+    if (!r.has(kSecDbMeta) || !r.has(kSecDbIdMap) || !r.has(kSecDbLive))
+      return bad("snapshot lacks db sections");
+    std::vector<std::byte> mb(r.size(kSecDbMeta));
+    if (Status s = r.read(kSecDbMeta, mb); !s.ok()) return s;
+    ByteReader mrd(mb);
+    const uint32_t dim = mrd.u32(), metric = mrd.u32(), n_attrs = mrd.u32();
+    const uint64_t lsn = mrd.u64(), n = mrd.u64();
+    if (!mrd.done()) return bad("bad db meta section");
+    if (dim != opts.dim) return bad("snapshot dim differs from Options::dim");
+    if (metric != static_cast<uint32_t>(opts.metric)) return bad("snapshot metric differs");
+    if (n_attrs != opts.schema.attrs.size()) return bad("snapshot schema differs");
+    if (lsn != r.last_lsn()) return bad("db meta lsn differs from snapshot header");
+    auto idx = std::move(std::get<std::unique_ptr<HnswIndex>>(ir));
+    if (n != idx->size() || r.size(kSecDbIdMap) != n * 8) return bad("snapshot node count differs");
+    std::vector<std::byte> ib(r.size(kSecDbIdMap));
+    if (Status s = r.read(kSecDbIdMap, ib); !s.ok()) return s;
+    std::vector<std::byte> lb(r.size(kSecDbLive));
+    if (Status s = r.read(kSecDbLive, lb); !s.ok()) return s;
+    const char* lp = reinterpret_cast<const char*>(lb.data());
+    if (roaring::Roaring::serializedSizeInBytesSafe(lp, lb.size()) != lb.size())
+      return bad("bad live bitmap");
+    roaring::Roaring lv = roaring::Roaring::readSafe(lp, lb.size());
+    if (!lv.isEmpty() && lv.maximum() >= n) return bad("live bitmap beyond node count");
+
+    ByteReader idr(ib);
+    std::vector<VecId> n2i(static_cast<size_t>(n));
+    for (VecId& v : n2i) v = idr.u64();
+    std::unordered_map<VecId, NodeId> i2n;
+    for (uint32_t node : lv)
+      if (!i2n.emplace(n2i[node], node).second) return bad("duplicate live id");
+
+    index = std::move(idx);
+    meta = std::move(std::get<std::unique_ptr<MetadataStore>>(mr));
+    node_to_id = std::move(n2i);
+    id_to_node = std::move(i2n);
+    live = std::move(lv);
+    last_lsn = lsn;
+    return Status::OK();
+  }
+
+  // Replays the WAL after last_lsn into the current state; last_lsn advances to the WAL's end.
+  Status Replay() {
+    auto apply = [this](const WalRecord& rec) -> Status {
+      if (rec.type == RecType::Insert) return ApplyInsert(rec.id, rec.vec.data(), rec.attrs);
+      return ApplyRemove(rec.id);
+    };
+    WalReplayResult res;
+    Status s = ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res);
+    if (s.ok()) last_lsn = res.last_lsn;
+    return s;
+  }
+
+  // Newest valid snapshot first, then the previous ones, finally no snapshot (WAL from lsn 1).
+  // A snapshot that fails to load is renamed to *.bad so that retention never counts it.
+  Status Recover() {
+    std::vector<std::string> names;
+    if (Status s = env->List(opts.dir, &names); !s.ok()) return s;
+    std::vector<std::pair<uint64_t, std::string>> snaps;
+    for (const auto& n : names) {
+      uint64_t lsn = 0;
+      if (ParseSnapName(n, &lsn)) snaps.emplace_back(lsn, n);
+    }
+    std::sort(snaps.rbegin(), snaps.rend());
+    Status last_err;
+    for (const auto& [lsn, name] : snaps) {
+      Reset();
+      const std::string path = opts.dir + "/" + name;
+      Status s = LoadSnapshot(path);
+      if (!s.ok()) {
+        std::fprintf(stderr, "vecdb: skipping snapshot %s: %s\n", name.c_str(),
+                     s.ToString().c_str());
+        if (s.code() != Status::Code::kIOError) {
+          (void)env->Rename(path, path + ".bad");
+          (void)env->SyncDir(opts.dir);
+        }
+        last_err = s;
+        continue;
+      }
+      s = Replay();
+      if (s.ok()) return s;
+      std::fprintf(stderr, "vecdb: replay after snapshot %s failed: %s\n", name.c_str(),
+                   s.ToString().c_str());
+      last_err = s;
+    }
+    Reset();
+    Status s = Replay();
+    if (!s.ok() && !snaps.empty()) {
+      std::fprintf(stderr, "vecdb: no usable snapshot and WAL not replayable: %s\n",
+                   s.ToString().c_str());
+    }
+    return s;
+  }
+
+  // Keep the 2 newest snapshots and every WAL segment that holds a record newer than the OLDER
+  // kept snapshot (its fallback). With only one snapshot the fallback is "replay from lsn 1", so
+  // every segment stays. Only called after the new snapshot is durable.
+  Status Retention() {
+    std::vector<std::string> names;
+    if (Status s = env->List(opts.dir, &names); !s.ok()) return s;
+    std::vector<std::pair<uint64_t, std::string>> snaps, segs;
+    for (const auto& n : names) {
+      uint64_t lsn = 0;
+      if (ParseSnapName(n, &lsn)) snaps.emplace_back(lsn, n);
+      if (ParseWalName(n, &lsn)) segs.emplace_back(lsn, n);
+    }
+    std::sort(snaps.begin(), snaps.end());
+    std::sort(segs.begin(), segs.end());
+    std::vector<std::string> doomed;
+    uint64_t older_lsn = 0;  // lsn of the fallback snapshot (0: none, replay from scratch)
+    if (snaps.size() > 2) {
+      for (size_t i = 0; i + 2 < snaps.size(); ++i) doomed.push_back(snaps[i].second);
+    }
+    if (snaps.size() >= 2) older_lsn = snaps[snaps.size() - 2].first;
+    // Segment i holds LSNs [first_i, first_{i+1}); it is dead if all of them are <= older_lsn.
+    for (size_t i = 0; i + 1 < segs.size(); ++i)
+      if (segs[i + 1].first <= older_lsn + 1) doomed.push_back(segs[i].second);
+    if (doomed.empty()) return Status::OK();
+    Status first_err;
+    for (const auto& n : doomed) {
+      Status s = env->Remove(opts.dir + "/" + n);
+      if (!s.ok() && first_err.ok()) first_err = s;
+    }
+    Status s = env->SyncDir(opts.dir);
+    return first_err.ok() ? s : first_err;
   }
 
   Status Validate(std::span<const float> v, std::span<const AttrValue> attrs) const {
@@ -103,24 +306,16 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
   std::filesystem::create_directories(opts.dir, ec);
   if (ec) return Status::IOError("create_directories " + opts.dir + ": " + ec.message());
 
-  impl->index = std::make_unique<HnswIndex>(opts.dim, opts.hnsw, dist, 1024);
-  impl->meta = std::make_unique<MetadataStore>(opts.schema);
-
-  Impl* d = impl.get();
-  auto apply = [d](const WalRecord& r) -> Status {
-    if (r.type == RecType::Insert) return d->ApplyInsert(r.id, r.vec.data(), r.attrs);
-    return d->ApplyRemove(r.id);
-  };
-  WalReplayResult res;
-  Status s = ReplayWal(impl->env, opts.dir, opts.dim, /*after_lsn=*/0, apply, &res);
-  if (!s.ok()) return s;
-  impl->last_lsn = res.last_lsn;
+  impl->dist = dist;
+  if (Status s = impl->Recover(); !s.ok()) return s;
+  const uint64_t next_lsn = impl->last_lsn + 1;
 
   // Always a NEW segment (never append to an old one).
-  auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(res.last_lsn + 1),
-                             opts.dim, res.last_lsn + 1, opts.sync);
+  auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(next_lsn), opts.dim,
+                             next_lsn, opts.sync);
   if (is_error(w)) return std::get<Status>(w);
   impl->wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
+  impl->wal_first_lsn = next_lsn;
 
   return std::unique_ptr<VecDB>(new VecDB(std::move(impl)));
 }
@@ -190,7 +385,36 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
   return out;
 }
 
-Status VecDB::Checkpoint() { return Status::NotImplemented("VecDB::Checkpoint (Day 8/9)"); }
+// Day 13 splits `mu` into writer_mutex then shared_mutex (exclusive), taken in that order here.
+Status VecDB::Checkpoint() {
+  Impl& d = *impl_;
+  std::lock_guard<std::mutex> lock(d.mu);
+  if (!d.poison.ok()) return d.poison;
+
+  // (1) Every record the snapshot covers must be in a WAL file first (matters under EveryN/None).
+  //     A failed fsync is never retried: the DB is poisoned.
+  if (Status s = d.wal->Sync(); !s.ok()) {
+    d.poison = s;
+    return s;
+  }
+  // (2) Snapshot. A failure here leaves the WAL untouched and still valid: the DB stays usable.
+  if (Status s = d.WriteSnapshot(); !s.ok()) return s;
+  // (3) New segment at last_lsn + 1 (Create: header Sync, SyncDir). Skipped if the open segment
+  //     has no records yet (same file name). A failure leaves the WAL state uncertain: poison.
+  if (d.wal_first_lsn != d.last_lsn + 1) {
+    auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
+                               d.opts.dim, d.last_lsn + 1, d.opts.sync);
+    if (is_error(w)) {
+      d.poison = std::get<Status>(w);
+      return d.poison;
+    }
+    d.wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
+    d.wal_first_lsn = d.last_lsn + 1;
+  }
+  // (4) Only now, with the new snapshot durable, delete what the fallback no longer needs. A
+  //     failure only leaves extra files behind.
+  return d.Retention();
+}
 Status VecDB::Compact() { return Status::NotImplemented("VecDB::Compact (Day 8/9)"); }
 
 }  // namespace vecdb
