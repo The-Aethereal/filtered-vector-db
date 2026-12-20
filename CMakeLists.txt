@@ -56,6 +56,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_db.cc
     tests/unit/test_snapshot.cc
     tests/unit/test_checkpoint.cc
+    tests/unit/test_powerloss.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
@@ -84,6 +85,11 @@ add_executable(gate1 tools/gate1.cc)
 target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
+
+add_executable(powerloss_loop tools/powerloss_loop.cc)
+target_link_libraries(powerloss_loop PRIVATE vecdb_core)
+vecdb_set_warnings(powerloss_loop)
+vecdb_set_sanitizers(powerloss_loop)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
