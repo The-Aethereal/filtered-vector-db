@@ -17,10 +17,15 @@ include(cmake/Dependencies.cmake)   # GoogleTest, Google Benchmark, CRoaring (Fe
 # ---- core library (grows module by module: core, distance, index, meta, storage, query, db) ----
 add_library(vecdb_core
   src/core/version.cc
+  src/core/status.cc
+  src/distance/scalar.cc
+  src/index/hnsw.cc
+  src/meta/metadata_store.cc
+  src/storage/storage_stubs.cc
+  src/db/db.cc
 )
 target_include_directories(vecdb_core
-  PUBLIC  ${PROJECT_SOURCE_DIR}/include
-  PRIVATE ${PROJECT_SOURCE_DIR}/src)
+  PUBLIC ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)  # src/: internal headers (student project)
 target_link_libraries(vecdb_core PUBLIC roaring::roaring)
 vecdb_set_warnings(vecdb_core)
 vecdb_set_sanitizers(vecdb_core)
@@ -31,8 +36,9 @@ if(VECDB_BUILD_TESTS)
   add_executable(vecdb_tests
     tests/unit/test_smoke.cc
     tests/unit/test_vecs.cc
+    tests/unit/test_brute_force.cc
+    tests/unit/test_interfaces.cc
   )
-  target_include_directories(vecdb_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
   vecdb_set_warnings(vecdb_tests)
@@ -40,6 +46,14 @@ if(VECDB_BUILD_TESTS)
   include(GoogleTest)
   gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30)
 endif()
+
+# ---- tools ----
+add_executable(bench_filtered tools/bench_filtered.cc)
+target_link_libraries(bench_filtered PRIVATE vecdb_core)
+target_compile_definitions(bench_filtered PRIVATE
+  VECDB_BUILD_INFO="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_BUILD_TYPE} ${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+vecdb_set_warnings(bench_filtered)
+vecdb_set_sanitizers(bench_filtered)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)

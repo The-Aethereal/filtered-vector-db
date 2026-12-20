@@ -6,26 +6,25 @@
 **Gate status:** Gate 0 not run
 
 ## Now
-Day 1 · A — done by Claude acting for B (2026-12-20). **A: please review the Day 1 PR** (CMake, presets, CI, ADR 0004, CONTRIBUTING draft).
+Day 2 · A — code done (by Claude for B): BruteForce, recall@k (ties by distance), bench_filtered skeleton (JSON results, --gate0, --regime official). **A: review the Day 1–2 commits**, esp. the frozen headers.
 
 ## Next
-- Day 2 · A — brute force, recall@k, bench_filtered skeleton (docs/roadmap/day-02.md).
-- Confirm/edit CONTRIBUTING.md (house rules) with B.
+- Human: real-data checks (see B.md Next). Then Day 3 · A — HNSW layout, stateless levels, search_layer.
 
 ## Day checklist
-- [x] Folder layout, .gitignore, .clang-format
-- [x] CMakeLists.txt: vecdb_core + vecdb_tests; -Wall -Wextra -Wpedantic -Werror on our targets (cmake/Warnings.cmake)
-- [x] CMakePresets.json: debug, release, asan (ASan+UBSan), tsan — configure/build/test presets
-- [x] GoogleTest v1.17.0 + Google Benchmark v1.9.4 via FetchContent (SYSTEM)
-- [x] CRoaring v5.7.1 via FetchContent instead of vendoring (ADR 0004)
-- [x] Smoke tests (version, Roaring AND/OR) + bm_smoke benchmark
-- [x] .github/workflows/ci.yml: Ubuntu gcc + clang × release + asan
-- [ ] CI green on GitHub (after first push)
-- [~] Offline rebuild check on a cluster compute node — parked (no cluster)
+- [x] Day 1 skeleton + CI (green on GitHub)
+- [x] BruteForce (heap top-k, ties by NodeId) + tests
+- [x] recall@k = hits by distance / min(k, |S|) + tests
+- [x] bench_filtered: run info (commit, dirty, host, CPU, build) + per-point recall/QPS/DC/|S| → results/*.json
+- [x] ↔ Interfaces frozen: hnsw.h, filter.h, metadata_store.h, env.h, wal.h, snapshot.h, db.h (stubs compile; skipped tests mark the day each is implemented)
+- [x] Gate 0 on synthetic data (20k×32, 200 queries, 15 filters): PASS
+- [ ] Real data: `bench_filtered --dataset sift1m --regime official --queries 1000` ≥ 0.999
+- [ ] Real data: Gate 0 on sift100k
 
 ## Blockers / open questions
-- No cluster access for A or B yet. Use the substitutes in docs/PLAN.md § Local-first.
+- No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-20 day02: brute force, recall, bench_filtered, frozen interface stubs, Gate 0 synthetic PASS (by Claude for B)
 - 2026-12-20 day01: skeleton, presets, deps, CI, smoke tests (by Claude for B; 8 tests pass on gcc debug/asan/release + clang)
 - 2026-12-20 day00: agent kit added (AGENTS.md, status files, roadmap split, check/pack scripts)

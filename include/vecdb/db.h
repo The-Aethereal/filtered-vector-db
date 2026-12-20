@@ -1,0 +1,46 @@
+// VecDB facade: open/recover, insert, remove, search, checkpoint, compact.
+// FROZEN INTERFACE (Day 2) — v0 Day 7. Write path: writer_mutex -> WAL append -> Sync -> apply ->
+// ack.
+#pragma once
+
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "index/hnsw.h"
+#include "meta/filter.h"
+#include "storage/wal.h"
+#include "vecdb/status.h"
+
+namespace vecdb {
+
+enum class Strategy { Pre, Post, TraverseStrict, TraversePermissive, Auto };
+
+struct Options {
+  std::string dir;
+  uint32_t dim = 0;
+  Schema schema;
+  HnswParams hnsw;
+  Metric metric = Metric::L2;
+  SyncPolicy sync = SyncPolicy::EveryRecord;
+  Env* env = nullptr;  // nullptr = default PosixEnv
+};
+
+class VecDB {
+ public:
+  static Result<std::unique_ptr<VecDB>> Open(const Options&);  // recovers
+  Status Insert(VecId, std::span<const float>,
+                std::span<const AttrValue>);  // AlreadyExists if live
+  Status Remove(VecId);                       // NotFound if unknown or deleted
+  Result<std::vector<std::pair<VecId, float>>> Search(std::span<const float> q, size_t k,
+                                                      const FilterExpr&, Strategy = Strategy::Auto,
+                                                      SearchStats* = nullptr);
+  Status Checkpoint();  // snapshot + WAL rotation
+  Status Compact();     // rebuild without tombstones
+  // Any WAL Append/Sync error, or a failure applying an already-synced record, poisons the DB:
+  // every later call returns that error until reopen. A failed fsync is never retried.
+};
+
+}  // namespace vecdb

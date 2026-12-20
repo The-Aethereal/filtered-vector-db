@@ -1,0 +1,19 @@
+// Distance kernels. Day 2: scalar only. Day 10 adds AVX2+FMA and cosine; Day 11 runtime dispatch.
+#pragma once
+
+#include <cstddef>
+
+namespace vecdb {
+
+using DistFn = float (*)(const float* a, const float* b, size_t dim);
+enum class Metric { L2, InnerProduct, Cosine };
+enum class SimdLevel { Scalar, AVX2, NEON };
+
+SimdLevel detect_simd();    // Scalar until Day 11
+DistFn l2_sq(SimdLevel);    // squared L2 for ranking; Euclidean distance = sqrt(l2_sq)
+DistFn neg_dot(SimdLevel);  // -dot(a, b), so smaller is closer
+
+float l2_sq_scalar(const float* a, const float* b, size_t dim);
+float neg_dot_scalar(const float* a, const float* b, size_t dim);
+
+}  // namespace vecdb
