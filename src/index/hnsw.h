@@ -60,7 +60,10 @@ class HnswIndex {
   int max_level() const;
 
   void save(SectionWriter&) const;
+  // A snapshot can't hold a function pointer: load(r) uses l2_sq(detect_simd()); pass a DistFn to
+  // choose another metric / kernel.
   static Result<std::unique_ptr<HnswIndex>> load(SectionReader&);
+  static Result<std::unique_ptr<HnswIndex>> load(SectionReader&, DistFn);
 
   // ---- Lower-level building blocks (Day 3). Used by insert (Day 4), tests, snapshot load,
   // graph_diag. Appends a vector with its hash-derived level and empty, zeroed neighbor lists. No
