@@ -24,6 +24,7 @@ add_library(vecdb_core
   src/index/graph_stats.cc
   src/query/strategies.cc
   src/query/planner.cc
+  src/query/local_probe.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
   src/storage/snapshot.cc
@@ -55,6 +56,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_components.cc
     tests/unit/test_filter_strategies.cc
     tests/unit/test_planner.cc
+    tests/unit/test_local_probe.cc
     tests/unit/test_metadata.cc
     tests/unit/test_env.cc
     tests/unit/test_wal_writer.cc
