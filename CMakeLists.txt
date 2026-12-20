@@ -51,6 +51,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_wal_writer.cc
     tests/unit/test_wal_reader.cc
     tests/unit/test_fault_env.cc
+    tests/unit/test_db.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
@@ -74,6 +75,11 @@ target_compile_definitions(graph_diag PRIVATE
   VECDB_BUILD_INFO="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_BUILD_TYPE}")
 vecdb_set_warnings(graph_diag)
 vecdb_set_sanitizers(graph_diag)
+
+add_executable(gate1 tools/gate1.cc)
+target_link_libraries(gate1 PRIVATE vecdb_core)
+vecdb_set_warnings(gate1)
+vecdb_set_sanitizers(gate1)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
