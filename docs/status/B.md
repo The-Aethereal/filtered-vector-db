@@ -2,15 +2,13 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 6 (roadmap day; see docs/PLAN.md)
+**Current day:** 7 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 6 · B — FaultInjectionEnv done (written by Sonnet, reviewed); profiling: callgrind draft in docs/profiling/day06.md, perf run on the laptop pending.
+Day 6 · B — DONE: FaultInjectionEnv, profiling (docs/profiling/day06.md), SIFT1M 0.952 @ef=100.
 
 ## Next
-- Human (laptop, SIFT100k): perf stat + perf record → send output; then finish docs/profiling/day06.md §2 (IPC, top-5).
-- Human: SIFT1M build log/JSON (Day 6 Done-when: recall@10 ≥ 0.95 at ef=100).
 - Day 7 ↔ — VecDB v0 (Insert/Delete/Search + WAL + replay on Open), teach-back; Gate 1.
 
 ## Day checklist
@@ -18,8 +16,8 @@ Day 6 · B — FaultInjectionEnv done (written by Sonnet, reviewed); profiling: 
 - [x] Tests (12): unsynced appends vanish, synced stay; un-dirsynced rename reverts; failed Sync/Append poisons WalWriter, file = header + acked records after power loss
 - [x] graph_diag --no-recall (profile build + search without brute-force GT)
 - [x] Callgrind draft: l2_sq_scalar 90 % of instructions, heaps ~4 %
-- [ ] perf stat / perf record on SIFT100k (IPC, cache misses, flame graph) — laptop
-- [ ] SIFT1M: recall@10 ≥ 0.95 at ef=100 — laptop
+- [x] perf record on SIFT100k (laptop): l2_sq_scalar 80 %, search_layer 18 %; IPC not available on WSL2 (no HW counters) — docs/profiling/day06.md
+- [x] SIFT1M (M=16, efC=200): recall@10 0.9520 @ef=100 (0.8913 @50, 0.9795 @200, 0.9939 @400) — PASS
 
 ## Blockers / open questions
 - No cluster access for A or B yet. Use the substitutes in docs/PLAN.md § Local-first.

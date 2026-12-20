@@ -9,7 +9,6 @@
 Day 6 · A (crossover) — DONE (by Claude for B): WalReader (reader rule) + ReplayWal.
 
 ## Next
-- Human: SIFT1M build running on the laptop → send results/sift1m_build.log.
 - Day 7 ↔ — VecDB v0: wire ReplayWal's apply into index + metadata on Open; Gate 1.
 
 ## Day checklist
