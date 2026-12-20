@@ -1,0 +1,22 @@
+{
+  "run": {"date": "2026-12-20", "commit": "c52c869", "dirty": true, "host": "TheAethereal", "cpu": " 13th Gen Intel(R) Core(TM) i9-13900H", "build": "GNU 13.3.0 RelWithDebInfo -O3 -g -fno-omit-frame-pointer -DNDEBUG", "simd": "avx2"},
+  "params": {"dataset": "sift100k", "n": 100000, "dim": 128, "queries": 1000, "k": 10, "strategy": "strict", "M": 16, "efc": 200, "ef": 100, "reps": 1, "warmup": true},
+  "build": {"source": "snapshot", "seconds": 0.129, "peak_rss_mib": 120.2, "final_peak_rss_mib": 123.7},
+  "points": [
+    {"regime": "indep", "t": 1, "ef": 100, "rep": 0, "recall": 1.000000, "qps": 156470.50, "mean_dc": 172.4, "mean_card": 100.0, "budget_hit_rate": 0.0000, "fallback_rate": 1.0000, "filter_ms": 0.0229, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "indep", "t": 10, "ef": 100, "rep": 0, "recall": 1.000000, "qps": 41706.43, "mean_dc": 1072.7, "mean_card": 1000.0, "budget_hit_rate": 0.0000, "fallback_rate": 1.0000, "filter_ms": 0.0344, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "indep", "t": 100, "ef": 100, "rep": 0, "recall": 0.588900, "qps": 6441.03, "mean_dc": 2230.4, "mean_card": 10000.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.2000, "filter_ms": 0.1582, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "indep", "t": 500, "ef": 100, "rep": 0, "recall": 0.963700, "qps": 3358.70, "mean_dc": 795.4, "mean_card": 50000.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.5701, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "indep", "t": 1000, "ef": 100, "rep": 0, "recall": 0.995800, "qps": 2026.21, "mean_dc": 1409.7, "mean_card": 100000.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.5090, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "corr", "t": 1, "ef": 100, "rep": 0, "recall": 0.993100, "qps": 22665.79, "mean_dc": 218.5, "mean_card": 156.6, "budget_hit_rate": 0.0000, "fallback_rate": 0.3620, "filter_ms": 0.0234, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "corr", "t": 10, "ef": 100, "rep": 0, "recall": 0.992600, "qps": 12540.94, "mean_dc": 564.5, "mean_card": 1058.4, "budget_hit_rate": 0.0000, "fallback_rate": 0.0330, "filter_ms": 0.0361, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "corr", "t": 100, "ef": 100, "rep": 0, "recall": 0.995900, "qps": 7450.94, "mean_dc": 1245.1, "mean_card": 10059.1, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.1588, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "corr", "t": 500, "ef": 100, "rep": 0, "recall": 0.995800, "qps": 3316.45, "mean_dc": 1409.6, "mean_card": 50050.5, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.4751, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "corr", "t": 1000, "ef": 100, "rep": 0, "recall": 0.995800, "qps": 2049.80, "mean_dc": 1409.7, "mean_card": 100000.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.5008, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "anti", "t": 1, "ef": 100, "rep": 0, "recall": 1.000000, "qps": 94831.20, "mean_dc": 315.5, "mean_card": 243.2, "budget_hit_rate": 0.0000, "fallback_rate": 1.0000, "filter_ms": 0.0242, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "anti", "t": 10, "ef": 100, "rep": 0, "recall": 1.000000, "qps": 31676.71, "mean_dc": 1200.0, "mean_card": 1127.6, "budget_hit_rate": 0.0000, "fallback_rate": 1.0000, "filter_ms": 0.0366, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "anti", "t": 100, "ef": 100, "rep": 0, "recall": 1.000000, "qps": 2332.51, "mean_dc": 10139.7, "mean_card": 10067.3, "budget_hit_rate": 0.0000, "fallback_rate": 1.0000, "filter_ms": 0.1462, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "anti", "t": 500, "ef": 100, "rep": 0, "recall": 0.998600, "qps": 413.10, "mean_dc": 50020.4, "mean_card": 50047.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.9980, "filter_ms": 0.4513, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0},
+    {"regime": "anti", "t": 1000, "ef": 100, "rep": 0, "recall": 0.995800, "qps": 1935.70, "mean_dc": 1409.7, "mean_card": 100000.0, "budget_hit_rate": 0.0000, "fallback_rate": 0.0000, "filter_ms": 0.5351, "invalid_ids": 0, "duplicate_ids": 0, "short_results": 0}
+  ]
+}

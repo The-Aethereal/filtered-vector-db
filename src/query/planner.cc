@@ -20,39 +20,57 @@ double Planner::MeanDegreeSampled(const HnswIndex& idx, size_t max_nodes) {
   return sum / static_cast<double>(cnt);
 }
 
-PlanDecision Planner::Plan(size_t card, size_t n, size_t k, size_t ef) const {
+bool Planner::PreWithoutProbe(size_t card, size_t k, size_t ef) const {
+  return static_cast<double>(card) <=
+         std::max(static_cast<double>(k), static_cast<double>(ef) * d_);
+}
+
+PlanDecision Planner::Plan(size_t card, size_t n, size_t k, size_t ef, double local_s) const {
   PlanDecision p;
   const double dn = static_cast<double>(std::max<size_t>(n, 1));
   const double c = static_cast<double>(card);
+  const double walk = static_cast<double>(ef) * d_;  // ~ DCs of one graph search
+  const bool probed = local_s >= 0;
   p.s = c / dn;
-  const double sd = p.s * d_;
+  const double s_eff = probed ? local_s : p.s;
   auto num = [](double x) {
     char b[32];
     std::snprintf(b, sizeof b, "%.3g", x);
     return std::string(b);
   };
-  const double pre_cutoff = std::max(cfg_.pre_frac * dn, static_cast<double>(k));
-  if (card == 0 || c <= pre_cutoff) {
+  auto pre = [&](const std::string& why) {
     p.strategy = Strategy::Pre;
     p.est_cost = c;
-    p.reason = "|S|=" + std::to_string(card) + " <= pre cutoff " + num(pre_cutoff) +
-               ": scan the filtered set";
-  } else if (p.s >= cfg_.post_min_s) {
+    p.reason = why;
+  };
+  if (card == 0 || c <= std::max(static_cast<double>(k), walk)) {
+    pre("|S|=" + std::to_string(card) + " <= ef*d=" + num(walk) + ": scan the filtered set");
+  } else if (p.s >= cfg_.post_min_s && (!probed || local_s >= p.s / 2)) {
     p.strategy = Strategy::Post;
     p.est_cost = d_ * std::min(2048.0, std::max(static_cast<double>(ef),
                                                 cfg_.alpha * static_cast<double>(k) / p.s));
     p.reason = "s=" + num(p.s) + " >= " + num(cfg_.post_min_s) + ": unfiltered search, then filter";
-  } else if (sd >= cfg_.strict_min_sd) {
+  } else if (probed && local_s < cfg_.anti_ratio * p.s) {
+    pre("local s=" + num(local_s) + " << s=" + num(p.s) +
+        ": anti-correlated, the graph near q has no passing nodes");
+  } else if (s_eff * d_ >= cfg_.strict_min_sd) {
     p.strategy = Strategy::TraverseStrict;
-    p.est_cost = d_ * static_cast<double>(ef);
-    p.reason =
-        "s*d=" + num(sd) + " >= " + num(cfg_.strict_min_sd) + ": filtered subgraph stays connected";
+    p.est_cost = walk;
+    p.reason = std::string(probed ? "local " : "") + "s*d=" + num(s_eff * d_) +
+               " >= " + num(cfg_.strict_min_sd) + ": filtered subgraph connected near q";
+  } else if (c <= cfg_.pre_scan_factor * walk) {
+    pre("|S|=" + std::to_string(card) + " <= " + num(cfg_.pre_scan_factor) +
+        "*ef*d: a sequential scan beats a sparse graph walk");
+  } else if (p.s >= cfg_.post_fallback_s) {
+    p.strategy = Strategy::Post;
+    p.est_cost = d_ * cfg_.alpha * static_cast<double>(k) / p.s;
+    p.reason = "s=" + num(p.s) + ": post-filter (Pre fallback if too few results)";
   } else {
     p.strategy = Strategy::TraversePermissive;
-    p.budget = 2 * static_cast<uint64_t>(card);
-    p.est_cost = std::min(c * 2.0, d_ * static_cast<double>(ef) / std::max(p.s, 1e-9));
-    p.reason = "s*d=" + num(sd) + " < " + num(cfg_.strict_min_sd) +
-               ": permissive traversal, budget 2|S|, Pre fallback";
+    p.budget = std::max<uint64_t>(1, static_cast<uint64_t>(card) / 2);
+    p.est_cost = static_cast<double>(p.budget);
+    p.reason = "s*d=" + num(s_eff * d_) + " < " + num(cfg_.strict_min_sd) +
+               ": permissive traversal, budget |S|/2, Pre fallback";
   }
   return p;
 }

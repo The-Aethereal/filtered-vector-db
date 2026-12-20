@@ -4,6 +4,8 @@
 #include <cmath>
 #include <queue>
 
+#include "query/local_probe.h"
+
 namespace vecdb {
 
 namespace {
@@ -57,8 +59,15 @@ std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const fl
   if (s == Strategy::Auto) {
     PlannerConfig cfg;
     cfg.alpha = alpha;
-    const PlanDecision d =
-        Planner(Planner::MeanDegreeSampled(idx), cfg).Plan(card, idx.size(), k, ef);
+    const Planner planner(idx.mean_degree0(), cfg);  // cached: no per-query sampling
+    double local_s = -1.0;
+    if (!planner.PreWithoutProbe(card, k, ef)) {
+      // Zero-DC probe of q's level-0 neighbourhood (its descent DCs count as search work).
+      const LocalProbe lp = probe_local(idx, q, passing, 2);
+      if (st) st->dist_comps += lp.descent_dist_comps;
+      if (lp.checked > 0) local_s = lp.local_s;
+    }
+    const PlanDecision d = planner.Plan(card, idx.size(), k, ef, local_s);
     if (plan) *plan = d;
     return search_filtered(d.strategy, idx, q, k, ef, passing, st, alpha,
                            budget ? budget : d.budget);

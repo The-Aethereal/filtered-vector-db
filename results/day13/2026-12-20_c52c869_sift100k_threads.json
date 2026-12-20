@@ -1,0 +1,10 @@
+{
+  "run": {"tool": "bench_threads", "date": "2026-12-20", "commit": "c52c869", "dirty": true, "host": "TheAethereal", "build": "GNU 13.3.0 RelWithDebInfo", "hw_threads": 20, "note": ""},
+  "params": {"dataset": "sift100k", "n": 100000, "dim": 128, "M": 16, "ef_construction": 100, "ef": 100, "k": 10, "queries": 1000, "reps": 5},
+  "points": [
+    {"threads": 1, "qps": 11001.83, "speedup": 1.000, "efficiency": 1.000, "p50_us": 89.1, "p99_us": 159.2, "wall_s": 0.4545},
+    {"threads": 2, "qps": 21363.83, "speedup": 1.942, "efficiency": 0.971, "p50_us": 91.7, "p99_us": 165.4, "wall_s": 0.2340},
+    {"threads": 4, "qps": 36466.31, "speedup": 3.315, "efficiency": 0.829, "p50_us": 105.4, "p99_us": 192.1, "wall_s": 0.1371},
+    {"threads": 8, "qps": 46005.86, "speedup": 4.182, "efficiency": 0.523, "p50_us": 138.5, "p99_us": 282.1, "wall_s": 0.1087}
+  ]
+}

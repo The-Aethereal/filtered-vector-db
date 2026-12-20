@@ -9,10 +9,10 @@
 Storage side through Day 18 integrated (2026-12-20): crash harness, power-loss loop, compaction, reader/writer locks (writer-preferring), dir LOCK + Close, fault-env truncate model, review fixes, DURABILITY.md.
 
 ## Next
-- Human (laptop): bench_sync / bench_threads (scripts/bench_scaling.sh).
 - Record results in DURABILITY.md and README.
 
 ## Day checklist
+- [x] Sync cost (WSL2 ext4, dim 128, 5k inserts): EveryRecord 449 ops/s (p50 1.6 ms), EveryN(32) 8,184, None 15,069 ops/s
 - [x] Day 10 B Done-when (laptop): kill -9 500 + 20 @dim128, 0 lost / 0 phantom, 37 kills inside Checkpoint; power-loss 1000 × 2 policies, 0 violations — PASS (docs/DURABILITY.md)
 - [x] SectionWriter/Reader: header + section table + table CRC, per-section CRC; commit = snap.tmp → Sync → Close → Rename → SyncDir; reads stream into the caller's buffer (one SequentialFile, in-order; reopen for backwards)
 - [x] HnswIndex::save/load (+ load(reader, DistFn)); vectors read straight into the aligned buffer; capacity reserved so Insert after load doesn't reallocate

@@ -67,6 +67,20 @@ const float* HnswIndex::vector(NodeId id) const { return vecs_.data() + size_t{i
 size_t HnswIndex::size() const { return n_; }
 int HnswIndex::level(NodeId id) const { return levels_[id]; }
 NodeId HnswIndex::entry_point() const { return entry_; }
+double HnswIndex::mean_degree0() const {
+  const size_t n = n_;
+  const size_t at = mean_deg0_n_.load(std::memory_order_acquire);
+  if (n == 0) return 0.0;
+  if (at != 0 && n <= at + at / 10) return mean_deg0_.load(std::memory_order_relaxed);
+  const size_t cnt = std::min<size_t>(n, 1024);
+  double sum = 0;
+  for (size_t i = 0; i < cnt; ++i)
+    sum += static_cast<double>(neighbors(static_cast<NodeId>(i * n / cnt), 0).size());
+  const double d = sum / static_cast<double>(cnt);
+  mean_deg0_.store(d, std::memory_order_relaxed);  // benign race: any thread stores a valid value
+  mean_deg0_n_.store(n, std::memory_order_release);
+  return d;
+}
 int HnswIndex::max_level() const { return max_level_; }
 
 std::span<const NodeId> HnswIndex::neighbors(NodeId id, int level) const {

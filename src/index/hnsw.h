@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -60,6 +61,9 @@ class HnswIndex {
   int level(NodeId) const;
   NodeId entry_point() const;
   int max_level() const;
+  // Mean level-0 degree (sampled over <= 1024 nodes), cached; recomputed once the index has grown
+  // by more than 10 % since the last computation. For the planner (Day 15): not exact, not hot.
+  double mean_degree0() const;
 
   void save(SectionWriter&) const;
   // A snapshot can't hold a function pointer: load(r) uses l2_sq(detect_simd()); pass a DistFn to
@@ -129,6 +133,8 @@ class HnswIndex {
   NodeId entry_ = 0;
   int max_level_ = -1;  // -1 = empty index
   mutable VisitedPool visited_;
+  mutable std::atomic<double> mean_deg0_{0.0};
+  mutable std::atomic<size_t> mean_deg0_n_{0};
 };
 
 // Greedy descent through the upper layers (ef = 1, unfiltered), then a filtered level-0 search.

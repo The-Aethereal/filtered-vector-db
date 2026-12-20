@@ -31,8 +31,26 @@ TEST(Planner, PermissiveInTheMiddleWithBudget) {
   const Planner p(8.0);  // sparse graph: s*d < 4 for s = 5%
   const auto d = p.Plan(5000, 100000, 10, 100);
   EXPECT_EQ(d.strategy, Strategy::TraversePermissive);
-  EXPECT_EQ(d.budget, 10000u);
+  EXPECT_EQ(d.budget, 2500u);  // |S|/2: past that, Pre (|S| DCs, sequential) is cheaper anyway
   EXPECT_GT(d.est_cost, 0);
+}
+
+// Planner v2 cases, from the Day 13 SIFT100k sweep (n = 100k, d = 19.75, ef = 100, k = 10).
+TEST(Planner, V2MatchesTheDay13Winners) {
+  const Planner p(19.75);
+  constexpr size_t n = 100000;
+  // indep s = 10%: Pre (6004 QPS) beat strict (recall 0.59), post (4501) and permissive (1457).
+  EXPECT_EQ(p.Plan(10000, n, 10, 100, 0.10).strategy, Strategy::Pre);
+  // corr s = 10%: the neighbourhood passes => Strict (7451 QPS vs Pre 1820).
+  EXPECT_EQ(p.Plan(10059, n, 10, 100, 0.95).strategy, Strategy::TraverseStrict);
+  // corr s = 1%: |S| = 1058 <= ef*d => Pre (15080 vs permissive 6069), no probe needed.
+  EXPECT_TRUE(p.PreWithoutProbe(1058, 10, 100));
+  // anti s = 10% and 50%: nothing passes near q => Pre (2571 vs 300; 468 vs 401).
+  EXPECT_EQ(p.Plan(10067, n, 10, 100, 0.0).strategy, Strategy::Pre);
+  EXPECT_EQ(p.Plan(50047, n, 10, 100, 0.01).strategy, Strategy::Pre);
+  // indep / corr s = 50%: Post.
+  EXPECT_EQ(p.Plan(50000, n, 10, 100, 0.5).strategy, Strategy::Post);
+  EXPECT_EQ(p.Plan(50050, n, 10, 100, 1.0).strategy, Strategy::Post);
 }
 
 TEST(Planner, NeverReturnsAuto) {

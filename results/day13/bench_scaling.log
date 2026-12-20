@@ -1,0 +1,14 @@
+built n=100000 in 7.18 s
+dataset=sift100k n=100000 dim=128 M=16 efC=100 ef=100 k=10 queries=1000 x reps=5 hw=20
+threads         qps  speedup    effic    p50_us    p99_us
+1             11002     1.00     1.00      89.1     159.2
+2             21364     1.94     0.97      91.7     165.4
+4             36466     3.31     0.83     105.4     192.1
+8             46006     4.18     0.52     138.5     282.1
+wrote results/2026-12-20_c52c869_sift100k_threads.json
+dir=/home/aethereal/bench_sync_tmp n=5000 dim=128
+policy               ops/s     p50_us     p99_us
+every_record           449     1641.4     6372.2
+every_n               8184       62.6     2009.6
+none                 15069       68.5      127.4
+wrote results/2026-12-20_bench_sync.json

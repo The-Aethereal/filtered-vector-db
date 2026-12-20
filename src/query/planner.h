@@ -1,13 +1,16 @@
-// Query planner v1 (Day 14): pick a filter strategy from the exact selectivity s = |S| / n and the
-// mean level-0 degree d. Rules (docs/roadmap/howto/planner.md; thresholds are config, not magic):
-//   |S| == 0 or |S| <= pre_cutoff (max(pre_frac * n, k)) -> Pre   (cost |S| beats any graph walk)
-//   s >= post_min_s                                         -> Post  (nearly everything passes)
-//   s * d >= strict_min_sd (comfortably > 1)                -> TraverseStrict (graph stays
-//   connected) otherwise                                               -> TraversePermissive,
-//   budget 2 * |S|,
-//                                                              Pre fallback (done in
-//                                                              search_filtered)
-// est_cost is a distance-computation proxy, not time: it only explains the choice.
+// Query planner v2 (Days 14–15), calibrated on the Day 13 SIFT100k sweep (results/day13). Inputs:
+// |S| (exact, from the bitmap), n, the mean level-0 degree d, and optionally local_s, the passing
+// share near the query from the zero-DC local probe (query/local_probe.h). Rules, in order:
+//   |S| <= max(k, ef*d)                       -> Pre   (a graph walk costs ~ef*d DCs anyway)
+//   s >= post_min_s and local_s >= s/2         -> Post  (most neighbours pass)
+//   local_s < anti_ratio * s   (anti-corr.)    -> Pre   (the graph near q has no passing nodes)
+//   s_eff * d >= strict_min_sd                 -> TraverseStrict (s_eff = local_s if probed, else
+//   s) |S| <= pre_scan_factor * ef * d            -> Pre   (a sequential scan is ~3.5x cheaper per
+//                                                        vector than random graph DCs)
+//   s >= post_fallback_s                       -> Post
+//   otherwise                                  -> TraversePermissive, budget |S|/2, Pre fallback
+// Measured why (SIFT100k, ef=100, d=19.75): v1 (global s only) chose permissive at indep s=10%
+// (3.9x slower than Pre), corr s=1% (2.5x) and anti s=1–10% (8–10x).
 #pragma once
 
 #include <cstddef>
@@ -28,10 +31,12 @@ struct PlanDecision {
 };
 
 struct PlannerConfig {
-  double pre_frac = 0.01;      // Pre when |S| <= pre_frac * n (and at least k)
-  double post_min_s = 0.5;     // Post when s >= this
-  double strict_min_sd = 4.0;  // Strict when s * mean_degree >= this
-  double alpha = 2.0;          // Post over-fetch factor (matches search_filtered)
+  double post_min_s = 0.3;       // Post when s >= this (and the neighbourhood agrees)
+  double anti_ratio = 0.25;      // local_s < anti_ratio * s => anti-correlated => Pre
+  double strict_min_sd = 4.0;    // Strict when s_eff * mean_degree >= this
+  double pre_scan_factor = 6.0;  // Pre when |S| <= pre_scan_factor * ef * mean_degree
+  double post_fallback_s = 0.2;  // below strict: Post when s >= this, else Permissive
+  double alpha = 2.0;            // Post over-fetch factor (matches search_filtered)
 };
 
 class Planner {
@@ -42,7 +47,10 @@ class Planner {
   // Mean over at most `max_nodes` evenly spaced nodes (cheap, for callers without a Planner).
   static double MeanDegreeSampled(const HnswIndex& idx, size_t max_nodes = 1024);
 
-  PlanDecision Plan(size_t card, size_t n, size_t k, size_t ef) const;
+  // local_s < 0: not probed (global s is used for s_eff; the anti-correlation rule is skipped).
+  PlanDecision Plan(size_t card, size_t n, size_t k, size_t ef, double local_s = -1.0) const;
+  // True if Plan() would pick Pre without needing a probe (|S| <= max(k, ef*d)).
+  bool PreWithoutProbe(size_t card, size_t k, size_t ef) const;
   double mean_degree() const { return d_; }
 
  private:

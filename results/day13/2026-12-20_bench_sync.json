@@ -1,0 +1,9 @@
+{
+  "run": {"tool": "bench_sync", "date": "2026-12-20", "commit": "c52c869", "host": "TheAethereal", "build": "GNU 13.3.0 RelWithDebInfo", "dir": "/home/aethereal/bench_sync_tmp", "note": "local disk"},
+  "params": {"n": 5000, "dim": 128},
+  "points": [
+    {"policy": "every_record", "ops_per_s": 448.6, "p50_us": 1641.4, "p99_us": 6372.2, "wall_s": 11.1448},
+    {"policy": "every_n", "ops_per_s": 8184.1, "p50_us": 62.6, "p99_us": 2009.6, "wall_s": 0.6109},
+    {"policy": "none", "ops_per_s": 15068.8, "p50_us": 68.5, "p99_us": 127.4, "wall_s": 0.3318}
+  ]
+}
