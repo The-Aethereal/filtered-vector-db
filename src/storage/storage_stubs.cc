@@ -4,14 +4,6 @@
 
 namespace vecdb {
 
-Result<std::unique_ptr<WalWriter>> WalWriter::Create(Env*, const std::string&, uint32_t, uint64_t,
-                                                     SyncPolicy) {
-  return Status::NotImplemented("WalWriter::Create");
-}
-Status WalWriter::Append(const WalRecord&) { return Status::NotImplemented("WalWriter::Append"); }
-Status WalWriter::Sync() { return Status::NotImplemented("WalWriter::Sync"); }
-uint64_t WalWriter::last_lsn() const { return 0; }
-
 Result<std::unique_ptr<WalReader>> WalReader::Open(Env*, const std::string&, uint32_t) {
   return Status::NotImplemented("WalReader::Open");
 }
