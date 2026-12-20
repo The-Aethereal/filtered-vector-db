@@ -9,17 +9,19 @@
 Day 7 ↔ + Day 8 · A — code done (subagents, reviewed by Claude for B): VecDB v0; four filter strategies + budget.
 
 ## Next
-- Human: `gate1 --dataset sift100k` (Gate 1) and the Day 8 bench_filtered runs (commands in chat / below).
+- Integration of ~35 parallel branches (wt-t*), then the human's SIFT runs (sweep_day09.sh etc.).
 - Day 9 · A — first sweep + graph_diag --components (union-find, d̄, directed reachability).
 - Teach-back (A explains the WAL reader, B explains HNSW insert) — when A is back.
 
 ## Day checklist
 - [x] Day 7: VecDB v0 (db.cc, pimpl): Open = ReplayWal + new segment at last+1; Insert/Remove = lock → validate → WAL → apply; poison on WAL I/O error or apply failure; one mutex (Day 13: shared_mutex); Strategy ignored in v0
 - [x] Day 7 tests: basics, Gate 1 scaled (20k×16, reopen without checkpoint → identical ids/order/dists, also filtered), torn tail, poison + recovery, restart twice
-- [ ] Day 7 Gate 1 on SIFT100k (human: tools/gate1)
+- [x] Gate 1 PASS on SIFT100k (2026-12-20): 100k inserts 31.5 s (sync=none), reopen+replay 34.6 s, WAL 53.7 MiB, 1000 queries identical
 - [x] Day 8: HnswIndex::search honours FilterMode + max_dist_comps (strict: never visits failing nodes except the entry; permissive: explores all, collects passing); src/query/strategies.h search_filtered(Pre/Post/Strict/Permissive), fallback to Pre if < min(k,|S|); SearchStats::fallback
 - [x] Day 8 tests: s=100% all = unfiltered top-10; Pre = brute at 0.1–50%; 7-match filter → 7; permissive budget_hit; strict never returns failing nodes. Synthetic note: strict recall 0.35 at s=10% (islands — Day 9 percolation), ≥ 0.9 at 30%
-- [ ] Day 8 on SIFT100k (human): permissive at t=1 sets budget_hit
+- [x] SIFT100k indep t=1 permissive: budget_hit 1.00, fallback 1.00, recall 1.0, 14k QPS
+- [x] Day 9 A: graph_diag --components (union-find, reach); synthetic knee at s·d̄≈1 (Sonnet, reviewed) — SIFT100k sweep: scripts/sweep_day09.sh (human)
+- [x] Day 10 A: AVX2+FMA kernels L2/dot/cosine, rel err ≤ 1.3e-6; 9–10× scalar at d=128/960 (dispatch Day 11)
 - Earlier: Day 5 SIFT100k efC=200 = hnswlib (0.9958 @100, d̄0 19.75); SIFT1M 0.952 @ef=100
 
 ## Blockers / open questions

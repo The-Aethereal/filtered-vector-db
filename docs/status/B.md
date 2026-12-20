@@ -9,15 +9,15 @@
 Day 8 · B — code done (Sonnet subagent, reviewed): snapshots (docs/snapshot_format.md), HnswIndex + MetadataStore save/load.
 
 ## Next
-- Human: SIFT1M snapshot save + load check (graph_diag --save-snapshot / --load-snapshot).
-- Day 9 · B — Checkpoint, retention (2 snapshots + newer segments), recovery fallback.
+- Integration of the parallel branches (crash harness, power-loss loop, compaction, concurrency…), then real-data runs.
 
 ## Day checklist
 - [x] SectionWriter/Reader: header + section table + table CRC, per-section CRC; commit = snap.tmp → Sync → Close → Rename → SyncDir; reads stream into the caller's buffer (one SequentialFile, in-order; reopen for backwards)
 - [x] HnswIndex::save/load (+ load(reader, DistFn)); vectors read straight into the aligned buffer; capacity reserved so Insert after load doesn't reallocate
 - [x] MetadataStore::save/load (Roaring portable format, size checked with serializedSizeInBytesSafe first)
 - [x] Tests: save(load(f)) byte-identical (index + metadata), corruption detection, RecordingEnv commit order, FaultEnv power loss, insert after load = insert into original
-- [ ] SIFT1M snapshot loads in < 5 s with peak RSS < 1.2 × file size (human)
+- [x] SIFT1M snapshot 627 MiB: save 2.5 s; load 1.62 s, peak RSS 658 MiB (1.05× file) — PASS; SIFT1M build efC=200 785 s, RSS 1139 MiB, d̄0 21.11
+- [x] Day 9 B: Checkpoint + retention (2 snapshots) + recovery fallback (.bad rename) — 13 tests (Sonnet, reviewed)
 - Day 6: FaultInjectionEnv; profiling (perf: l2 80 %, search_layer 18 %; no HW counters on WSL2); SIFT1M 0.952 @ef=100
 
 ## Blockers / open questions
