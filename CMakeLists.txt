@@ -80,6 +80,21 @@ target_compile_definitions(graph_diag PRIVATE
 vecdb_set_warnings(graph_diag)
 vecdb_set_sanitizers(graph_diag)
 
+find_package(Threads REQUIRED)
+add_executable(bench_threads tools/bench_threads.cc)
+target_link_libraries(bench_threads PRIVATE vecdb_core Threads::Threads)
+target_compile_definitions(bench_threads PRIVATE
+  VECDB_BUILD_INFO="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_BUILD_TYPE}")
+vecdb_set_warnings(bench_threads)
+vecdb_set_sanitizers(bench_threads)
+
+add_executable(bench_sync tools/bench_sync.cc)
+target_link_libraries(bench_sync PRIVATE vecdb_core)
+target_compile_definitions(bench_sync PRIVATE
+  VECDB_BUILD_INFO="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_BUILD_TYPE}")
+vecdb_set_warnings(bench_sync)
+vecdb_set_sanitizers(bench_sync)
+
 add_executable(gate1 tools/gate1.cc)
 target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
