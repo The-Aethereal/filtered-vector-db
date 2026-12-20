@@ -5,6 +5,15 @@
 //              [--no-recall]   # profiling: skip brute-force ground truth (recall prints 0), no
 //              JSON
 //   graph_diag --synthetic 10000 --dim 32       # Gaussian data, no files needed
+//   graph_diag --components --regime indep|corr|anti --t 1,10,100,500,1000 [--queries 20]
+//              [--M 16 --efc 200] [--out results/day09_components_<regime>.json]
+//                 # percolation diagnostics on the passing-induced level-0 graph per (regime, t):
+//                 # union-find components, d-bar, d-bar*s vs 1/d-bar, directed reachability (BFS
+//                 # from the global entry and from each query's greedy-descent node). Needs
+//                 # data/derived/<dataset>/{attrs,query_clusters,gt/*_nclusters}.ivecs. The
+//                 # per-query regimes (corr, anti) average over the first Q queries (default 20).
+//   graph_diag --synthetic 20000 --dim 32 --components --synthetic-filter-s 0.1,0.01,0.001
+//                 # same, with a random deterministic passing set of fraction s (no data files)
 //   graph_diag ... --save-snapshot <dir>        # after the build: write <dir>/snap-<lsn>.bin
 //                                               # (last_lsn 0), print file size + time
 //   graph_diag --dataset sift1m --load-snapshot <file>   # no build: load, print load time and
@@ -29,7 +38,9 @@
 
 #include "core/rng.h"
 #include "distance/distance.h"
+#include "eval/filters.h"
 #include "index/brute_force.h"
+#include "index/graph_stats.h"
 #include "index/hnsw.h"
 #include "io/vecs.h"
 #include "storage/posix_env.h"
@@ -47,7 +58,10 @@ namespace {
 struct Args {
   std::string dataset = "sift100k", data_dir = "data", out, save_snapshot, load_snapshot;
   size_t synthetic = 0, queries = 1000, k = 10;
-  bool no_recall = false;
+  bool no_recall = false, components = false, queries_set = false;
+  std::string regime = "indep";
+  std::vector<uint32_t> ts;
+  std::vector<double> filter_s;
   uint32_t dim = 32, M = 16, efc = 100;
   std::vector<size_t> efs = {10, 50, 100, 200};
 };
@@ -74,6 +88,17 @@ Args parse(int argc, char** argv) {
       a.efc = static_cast<uint32_t>(std::stoul(val()));
     } else if (k == "--queries") {
       a.queries = std::stoul(val());
+      a.queries_set = true;
+    } else if (k == "--components") {
+      a.components = true;
+    } else if (k == "--regime") {
+      a.regime = val();
+    } else if (k == "--t") {
+      std::stringstream ss(val());
+      for (std::string t; std::getline(ss, t, ',');) a.ts.push_back(std::stoul(t));
+    } else if (k == "--synthetic-filter-s") {
+      std::stringstream ss(val());
+      for (std::string t; std::getline(ss, t, ',');) a.filter_s.push_back(std::stod(t));
     } else if (k == "--k") {
       a.k = std::stoul(val());
     } else if (k == "--no-recall") {
@@ -90,6 +115,16 @@ Args parse(int argc, char** argv) {
       for (std::string t; std::getline(ss, t, ',');) a.efs.push_back(std::stoul(t));
     } else {
       die("unknown option " + k);
+    }
+  }
+  if (a.components) {
+    if (!a.queries_set) a.queries = 20;
+    if (a.synthetic) {
+      if (a.filter_s.empty()) die("--components with --synthetic needs --synthetic-filter-s");
+    } else {
+      if (a.ts.empty()) die("--components needs --t");
+      if (eval::parse_regime(a.regime) == eval::Regime::None)
+        die("--regime must be indep|corr|anti");
     }
   }
   return a;
@@ -152,6 +187,127 @@ struct EfPoint {
 
 double secs_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+}
+
+struct CompRow {
+  std::string regime;
+  uint32_t t;
+  double s, d_bar, inv_d_bar, d_bar_s, pass_deg, components, largest_frac, singletons, reach_global,
+      reach_greedy;
+};
+
+std::vector<uint8_t> random_mask(size_t n, double s) {
+  std::vector<uint8_t> m(n);
+  for (size_t i = 0; i < n; ++i)
+    m[i] = static_cast<double>(splitmix64(i ^ 0x9e3779b97f4a7c15ULL) >> 11) * 0x1p-53 < s ? 1 : 0;
+  return m;
+}
+
+// One row per t (or per synthetic s): statistics averaged over the queries that define the mask
+// (one mask for synthetic / indep, the first Q queries for corr / anti).
+std::vector<CompRow> run_components(const Args& a, const HnswIndex& idx,
+                                    const io::FloatVecs& queries, const std::string& dname) {
+  const size_t n = idx.size(), nq = std::min(a.queries, queries.n);
+  const double d_bar = mean_degree0(idx);
+  const eval::Regime r = eval::parse_regime(a.regime);
+  const bool per_query = !a.synthetic && r != eval::Regime::Indep;
+  io::IntVecs attrs, qcl, ncl;
+  std::string err;
+  const std::string derived = a.data_dir + "/derived/" + dname + "/";
+  if (!a.synthetic) {
+    if (!io::read_ivecs(derived + "attrs.ivecs", &attrs, &err)) die(err);
+    if (attrs.n != n) die("attrs.ivecs size != index size");
+    if (per_query && !io::read_ivecs(derived + "query_clusters.ivecs", &qcl, &err, nq)) die(err);
+  }
+  std::vector<CompRow> rows;
+  const size_t npts = a.synthetic ? a.filter_s.size() : a.ts.size();
+  for (size_t pi = 0; pi < npts; ++pi) {
+    const uint32_t t = a.synthetic ? 0 : a.ts[pi];
+    if (per_query) {
+      const std::string f =
+          derived + "gt/" + a.regime + "_s" + std::to_string(t) + "_nclusters.ivecs";
+      if (!io::read_ivecs(f, &ncl, &err, nq)) die(err);
+    }
+    CompRow row{
+        a.synthetic ? "synthetic" : a.regime, t, 0, d_bar, 1.0 / d_bar, 0, 0, 0, 0, 0, 0, 0};
+    const size_t nmask = per_query ? nq : 1;
+    std::vector<uint8_t> mask;
+    if (!per_query) {
+      mask = a.synthetic ? random_mask(n, a.filter_s[pi])
+                         : eval::build_mask(r, t, n, attrs, nullptr, 0, 0);
+    }
+    ComponentStats cs;
+    for (size_t qi = 0; qi < nmask; ++qi) {
+      if (per_query) mask = eval::build_mask(r, t, n, attrs, qcl.row(qi), qcl.dim, ncl.row(qi)[0]);
+      if (qi == 0 || per_query) cs = passing_components(idx, mask);
+      const double card = static_cast<double>(cs.passing);
+      row.s += card / static_cast<double>(n);
+      row.pass_deg += mean_passing_neighbors(idx, mask);
+      row.components += static_cast<double>(cs.components);
+      row.singletons += static_cast<double>(cs.singletons);
+      if (cs.passing) {
+        row.largest_frac += static_cast<double>(cs.largest) / card;
+        row.reach_global +=
+            static_cast<double>(reachable_passing(idx, mask, idx.entry_point())) / card;
+      }
+      // Greedy-descent entry: the per-query node for per-query masks, all queries otherwise.
+      const size_t g0 = per_query ? qi : 0, g1 = per_query ? qi + 1 : nq;
+      double acc = 0;
+      for (size_t g = g0; g < g1 && cs.passing; ++g)
+        acc +=
+            static_cast<double>(reachable_passing(idx, mask, level0_entry(idx, queries.row(g)))) /
+            card;
+      row.reach_greedy += acc / static_cast<double>(g1 - g0 ? g1 - g0 : 1);
+    }
+    const double inv = 1.0 / static_cast<double>(nmask);
+    for (double* x : {&row.s, &row.pass_deg, &row.components, &row.singletons, &row.largest_frac,
+                      &row.reach_global, &row.reach_greedy})
+      *x *= inv;
+    row.d_bar_s = d_bar * row.s;
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+void print_components(const std::vector<CompRow>& rows, size_t nq) {
+  std::printf("components (level-0 graph restricted to S; reach = fraction of S reached by BFS)\n");
+  std::printf("  nq=%zu for greedy entry / per-query masks; d_bar=%.2f\n", nq,
+              rows.empty() ? 0.0 : rows[0].d_bar);
+  std::printf("%-9s %5s %9s %8s %8s %9s %9s %10s %9s %9s %9s\n", "regime", "t", "s", "1/d_bar",
+              "d_bar*s", "pass_deg", "comps", "largest", "singleton", "reach_ep", "reach_gr");
+  for (const auto& r : rows)
+    std::printf("%-9s %5u %9.5f %8.4f %8.3f %9.3f %9.1f %10.4f %9.1f %9.4f %9.4f\n",
+                r.regime.c_str(), r.t, r.s, r.inv_d_bar, r.d_bar_s, r.pass_deg, r.components,
+                r.largest_frac, r.singletons, r.reach_global, r.reach_greedy);
+}
+
+void write_components_json(const Args& a, const HnswIndex& idx, const std::string& name,
+                           const std::vector<CompRow>& rows, size_t nq) {
+  const std::string commit = shell1("git rev-parse --short HEAD 2>/dev/null");
+  std::ofstream f(a.out);
+  if (!f) die("cannot write " + a.out + " (does the directory exist?)");
+  const HnswParams& p = idx.params();
+  f << "{\n  \"run\": {\"tool\": \"graph_diag --components\", \"commit\": \"" << commit
+    << "\", \"build\": \"" << VECDB_BUILD_INFO << "\"},\n";
+  f << "  \"params\": {\"dataset\": \"" << name << "\", \"n\": " << idx.size() << ", \"M\": " << p.M
+    << ", \"M0\": " << p.M0 << ", \"ef_construction\": " << p.ef_construction
+    << ", \"queries\": " << nq << ", \"regime\": \"" << (a.synthetic ? "synthetic" : a.regime)
+    << "\"},\n  \"points\": [\n";
+  char buf[512];
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto& r = rows[i];
+    std::snprintf(buf, sizeof buf,
+                  "    {\"regime\": \"%s\", \"t\": %u, \"s\": %.6f, \"d_bar\": %.4f, "
+                  "\"inv_d_bar\": %.5f, \"d_bar_s\": %.4f, \"pass_deg\": %.4f, "
+                  "\"components\": %.2f, \"largest_frac\": %.5f, \"singletons\": %.2f, "
+                  "\"reach_frac_entry\": %.5f, \"reach_frac\": %.5f}%s\n",
+                  r.regime.c_str(), r.t, r.s, r.d_bar, r.inv_d_bar, r.d_bar_s, r.pass_deg,
+                  r.components, r.largest_frac, r.singletons, r.reach_global, r.reach_greedy,
+                  i + 1 < rows.size() ? "," : "");
+    f << buf;
+  }
+  f << "  ]\n}\n";
+  std::printf("wrote %s\n", a.out.c_str());
 }
 
 }  // namespace
@@ -251,6 +407,13 @@ int main(int argc, char** argv) {
                 static_cast<double>(nodes) / static_cast<double>(idx.size()),
                 static_cast<double>(sum) / static_cast<double>(nodes), mn, mx, idx.max_degree(l));
     lstats.push_back({nodes, static_cast<double>(sum) / static_cast<double>(nodes), mn, mx});
+  }
+
+  if (a.components) {
+    const auto rows = run_components(a, idx, queries, name);
+    print_components(rows, std::min(a.queries, queries.n));
+    if (!a.out.empty()) write_components_json(a, idx, name, rows, std::min(a.queries, queries.n));
+    return 0;
   }
 
   // Recall@k vs exact brute force.

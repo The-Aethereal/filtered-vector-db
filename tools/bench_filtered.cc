@@ -1,7 +1,8 @@
 // bench_filtered: run a search strategy over a dataset + filter, report recall / QPS / DCs as JSON.
 // Strategies: brute (default; Gate 0), pre, post, strict, permissive (Day 8). Auto comes later.
 //
-//   bench_filtered --dataset sift100k --regime indep --t 10 --queries 1000
+//   bench_filtered --dataset sift100k --regime indep --t 10 --queries 1000   (--t 1,10,100: one
+//   HNSW build serves all points)
 //   bench_filtered --dataset sift1m --regime official --queries 1000      # vs
 //   sift_groundtruth.ivecs bench_filtered --dataset sift100k --gate0                             #
 //   Gate 0: C++ == Python GT
@@ -18,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -35,7 +37,8 @@ namespace {
 
 struct Args {
   std::string dataset = "sift100k", data_dir = "data", regime = "none", strategy = "brute", out;
-  uint32_t t = 1000, M = 16, efc = 200;
+  std::vector<uint32_t> ts = {1000};
+  uint32_t M = 16, efc = 200;
   size_t ef = 100;
   size_t queries = 1000, k = 10;
   bool gate0 = false;
@@ -72,9 +75,12 @@ Args parse(int argc, char** argv) {
       a.strategy = val();
     else if (k == "--out")
       a.out = val();
-    else if (k == "--t")
-      a.t = static_cast<uint32_t>(std::stoul(val()));
-    else if (k == "--queries")
+    else if (k == "--t") {
+      a.ts.clear();
+      std::stringstream ss(val());
+      for (std::string t; std::getline(ss, t, ',');)
+        a.ts.push_back(static_cast<uint32_t>(std::stoul(t)));
+    } else if (k == "--queries")
       a.queries = std::stoul(val());
     else if (k == "--k")
       a.k = std::stoul(val());
@@ -282,7 +288,7 @@ int main(int argc, char** argv) {
     for (const char* r : {"indep", "corr", "anti"})
       for (uint32_t t : {1u, 10u, 100u, 500u, 1000u}) todo.push_back({r, t});
   } else {
-    todo.push_back({a.regime, a.t});
+    for (uint32_t t : a.ts) todo.push_back({a.regime, t});
   }
   std::unique_ptr<HnswIndex> hnsw;
   if (strategy_of(a.strategy)) {
