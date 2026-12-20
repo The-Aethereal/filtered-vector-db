@@ -28,7 +28,8 @@ Calendar: roadmap Day 1 = the first day you both work on it. Submission deadline
 
 ## Local-first: working without the cluster (decided 2026-12-20)
 
-B cannot reach the cluster from home for now. Development does **not** depend on it.
+**Neither A nor B can reach the cluster right now.** Development does **not** depend on it.
+Keep asking the HPC admins about off-campus access (VPN / gateway host).
 
 **Where things run until the cluster is reachable**
 - Build, unit tests, sanitizers, durability tests: each laptop (WSL2 Ubuntu / Linux) + GitHub Actions CI.
@@ -39,13 +40,17 @@ B cannot reach the cluster from home for now. Development does **not** depend on
 - Profiling: `valgrind --tool=callgrind` if `perf` isn't usable in WSL.
 - 1M-vector builds: run on a laptop in the background (or overnight) until the cluster is available.
 
-**Parked until someone has cluster access** (the teammate at IITB does these, or B once access works)
-- Day 1 B: ssh config on the cluster, `env_report.sh` run on a compute node, ask admins about the CPU partition and `perf`, test `--exclusive` queue time, fill `docs/cluster.md`.
-- GPU jobs: only needed for speed; CPU versions are fine for SIFT100k/1M. The arXiv embedding (Day 17) is the one job that really wants the GPU (CPU fallback: a 50k–200k subset).
-- Days 15–17 final benchmarks and thread scaling: **must** be on the cluster (a quiet, whole node). Get access sorted well before Day 15.
+**Substitutes while nobody has cluster access**
+| Planned on the cluster | Instead |
+|---|---|
+| Day 1 B env report, partition, queue time | run `scripts/env_report.sh` on both laptops; record results in docs/cluster.md |
+| A100 jobs (ground truth, k-means) | laptop CPU (same scripts, `device="cpu"`) |
+| arXiv embeddings (Day 17) | free Kaggle / Colab GPU notebook, or CPU on a 50k–200k subset |
+| Final benchmarks (Days 15–17) | the quieter laptop: on AC power, nothing else running, `taskset -c <core>`, warm-up + 5 reps, median; DC counts reported as the hardware-independent metric; hardware stated in README |
+| Thread scaling to 64 cores / NUMA | scale to the laptop's physical cores, or take cut 4 |
+| `perf` | `valgrind --tool=callgrind` |
 
-**Risk:** if nobody has cluster access by Day 13, run the final benchmarks on the quietest machine available,
-state the hardware honestly in the README, and record the decision in `docs/adr/`.
+**Decision point:** if nobody has cluster access by Day 13, use the substitutes for Days 15–17 and record it in `docs/adr/`.
 
 ## Cut list (cut in this order, only at Gates 1 and 2)
 1 NEON · 2 pybind11 · 3 ACORN two-hop · 4 thread/sync mini-benchmarks · 5 planner v2 · 6 compaction ·

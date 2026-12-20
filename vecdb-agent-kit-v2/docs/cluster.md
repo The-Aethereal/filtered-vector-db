@@ -1,6 +1,6 @@
 # Cluster (IITB HPC) — facts and rules
 
-Status: **not reachable yet** (B is off campus; the teammate will set it up at IITB). Fill the facts below on Day 1 (cluster version).
+Status: **not reachable by A or B yet** (off campus). Until then, laptop facts go in the second table. Fill the facts below on Day 1 (cluster version).
 
 ## Rules for everyone, agents included
 1. Agents never ssh, sbatch or srun. The human runs cluster commands.
@@ -29,3 +29,12 @@ Laptop → `git push` (human) → on the login node: `git pull` → `cmake --pre
 | Compute-node internet? | |
 | Scratch path + quota | |
 | `--exclusive` test job queue time | |
+
+## Laptop facts (from scripts/env_report.sh, until the cluster works)
+| Item | A's laptop | B's laptop |
+|---|---|---|
+| OS (WSL2? distro) | | Windows + WSL2 Ubuntu |
+| CPU model, physical cores | | |
+| SIMD flags | | |
+| RAM | | |
+| gcc / clang / cmake | | |
