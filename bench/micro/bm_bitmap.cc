@@ -48,4 +48,20 @@ static void BM_In100Clusters(benchmark::State& s) {
 }
 BENCHMARK(BM_In100Clusters);  // target < 2 ms
 
+static void BM_Eq10pctCardinality(benchmark::State& s) {
+  Data& d = data();
+  FilterExpr e = Eq{4, 3};
+  for (auto _ : s) benchmark::DoNotOptimize(d.store.cardinality(e, d.live));
+}
+BENCHMARK(BM_Eq10pctCardinality);  // no materialisation; compare with BM_Eq10pct
+
+static void BM_In100ClustersCardinality(benchmark::State& s) {
+  Data& d = data();
+  In in{3, {}};
+  for (uint32_t i = 0; i < 100; ++i) in.vs.push_back(i * 10);
+  FilterExpr e = in;
+  for (auto _ : s) benchmark::DoNotOptimize(d.store.cardinality(e, d.live));
+}
+BENCHMARK(BM_In100ClustersCardinality);  // compare with BM_In100Clusters
+
 BENCHMARK_MAIN();

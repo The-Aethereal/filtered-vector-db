@@ -88,6 +88,163 @@ TEST_F(MetadataSmall, PutOverwriteMovesBitmap) {
   EXPECT_TRUE(store.eval(Eq{0, 2}, live).contains(0));
 }
 
+// ---- edge cases ----
+TEST(MetadataEdge, EmptyStore) {
+  MetadataStore st(Schema{{"a"}});
+  Roaring none;
+  EXPECT_TRUE(st.eval(True{}, none).isEmpty());
+  EXPECT_TRUE(st.eval(Eq{0, 0}, none).isEmpty());
+  EXPECT_TRUE(st.eval(mkNot(Eq{0, 0}), none).isEmpty());
+  EXPECT_EQ(st.cardinality(Eq{0, 0}, none), 0u);
+  EXPECT_EQ(st.cardinality(True{}, none), 0u);
+  EXPECT_EQ(st.get(0, 0), 0u);
+  Roaring live = mk({0, 1, 2});  // live rows with no metadata at all
+  EXPECT_EQ(st.eval(True{}, live), live);
+  EXPECT_EQ(st.eval(mkNot(Eq{0, 5}), live), live);
+  EXPECT_TRUE(st.eval(Range{0, 0, UINT32_MAX}, live).isEmpty());
+}
+
+// Documents current behaviour: an attribute that was never put() reads as 0 via get() but is NOT
+// in any inverted bitmap, so Eq{a,0} does not match it (only explicitly stored 0s match).
+TEST(MetadataEdge, AbsentIsNotZero) {
+  MetadataStore st(Schema{{"a", "b"}});
+  AttrValue av[1] = {{0, 7}};
+  st.put(5, av);  // rows 0..4 are padding in the column; attr b never set
+  AttrValue z[1] = {{0, 0}};
+  st.put(2, z);  // explicit 0
+  Roaring live = mk({0, 1, 2, 3, 4, 5});
+  EXPECT_EQ(st.get(0, 0), 0u);
+  EXPECT_EQ(st.get(5, 1), 0u);
+  EXPECT_EQ(st.eval(Eq{0, 0}, live), mk({2}));
+  EXPECT_TRUE(st.eval(Eq{1, 0}, live).isEmpty());
+  EXPECT_EQ(st.eval(Range{0, 0, 0}, live), mk({2}));
+  EXPECT_EQ(st.eval(mkNot(Eq{1, 0}), live), live);
+  // Overwriting an absent/0 value must not corrupt the bitmaps.
+  AttrValue n[1] = {{0, 3}};
+  st.put(2, n);
+  EXPECT_TRUE(st.eval(Eq{0, 0}, live).isEmpty());
+  EXPECT_EQ(st.eval(Eq{0, 3}, live), mk({2}));
+  st.put(2, z);  // back to explicit 0
+  EXPECT_EQ(st.eval(Eq{0, 0}, live), mk({2}));
+  EXPECT_TRUE(st.eval(Eq{0, 3}, live).isEmpty());
+}
+
+TEST(MetadataEdge, PutUnknownAttrIgnored) {
+  MetadataStore st(Schema{{"a"}});
+  AttrValue av[2] = {{9, 1}, {0, 4}};
+  st.put(1, av);
+  EXPECT_EQ(st.get(1, 0), 4u);
+  EXPECT_EQ(st.get(1, 9), 0u);
+  Roaring live = mk({1});
+  EXPECT_EQ(st.eval(Eq{0, 4}, live), live);
+  EXPECT_TRUE(st.eval(Eq{9, 1}, live).isEmpty());
+  EXPECT_EQ(st.cardinality(Eq{9, 1}, live), 0u);
+}
+
+TEST(MetadataEdge, ExtremeValuesAndBounds) {
+  MetadataStore st(Schema{{"a"}});
+  const uint32_t vals[4] = {0, 1, UINT32_MAX - 1, UINT32_MAX};
+  Roaring live;
+  for (uint32_t i = 0; i < 4; ++i) {
+    AttrValue av[1] = {{0, vals[i]}};
+    st.put(i, av);
+    live.add(i);
+  }
+  EXPECT_EQ(st.eval(Eq{0, UINT32_MAX}, live), mk({3}));
+  EXPECT_EQ(st.eval(Range{0, 0, 0}, live), mk({0}));
+  EXPECT_EQ(st.eval(Range{0, UINT32_MAX, UINT32_MAX}, live), mk({3}));
+  EXPECT_EQ(st.eval(Range{0, 0, UINT32_MAX}, live), live);
+  EXPECT_EQ(st.eval(Range{0, 2, UINT32_MAX - 1}, live), mk({2}));
+  EXPECT_EQ(st.eval(Range{0, 2, UINT32_MAX}, live), mk({2, 3}));
+  EXPECT_TRUE(st.eval(Range{0, 2, UINT32_MAX - 2}, live).isEmpty());
+  EXPECT_EQ(st.cardinality(Range{0, 0, UINT32_MAX}, live), 4u);
+  EXPECT_EQ(st.cardinality(Range{0, 2, UINT32_MAX}, live), 2u);
+}
+
+TEST(MetadataEdge, RangeLoGreaterThanHiIsEmpty) {
+  MetadataStore st(Schema{{"a"}});
+  Roaring live;
+  for (uint32_t i = 0; i < 5; ++i) {
+    AttrValue av[1] = {{0, i}};
+    st.put(i, av);
+    live.add(i);
+  }
+  EXPECT_TRUE(st.eval(Range{0, 3, 2}, live).isEmpty());
+  EXPECT_TRUE(st.eval(Range{0, UINT32_MAX, 0}, live).isEmpty());
+  EXPECT_EQ(st.cardinality(Range{0, 3, 2}, live), 0u);
+  EXPECT_EQ(st.eval(mkNot(Range{0, 3, 2}), live), live);
+}
+
+TEST_F(MetadataSmall, InDuplicatesAndEmpty) {
+  EXPECT_EQ(store.eval(In{0, {1, 1, 1, 2, 2}}, live), mk({1, 2, 5, 7, 8}));
+  EXPECT_EQ(store.cardinality(In{0, {1, 1, 1, 2, 2}}, live), 5u);
+  EXPECT_TRUE(store.eval(In{0, {}}, live).isEmpty());
+  EXPECT_EQ(store.cardinality(In{0, {}}, live), 0u);
+  EXPECT_EQ(store.eval(mkNot(In{0, {}}), live), live);
+}
+
+TEST_F(MetadataSmall, DeeplyNested) {
+  // Not(Not(Not(Eq))) == Not(Eq) against live.
+  FilterExpr e = Eq{0, 1};
+  for (int i = 0; i < 3; ++i) e = mkNot(e);
+  EXPECT_EQ(store.eval(e, live), store.eval(mkNot(Eq{0, 1}), live));
+  // 200-deep alternating And/Or around a single leaf is the identity.
+  FilterExpr d = Eq{0, 0};
+  for (int i = 0; i < 200; ++i) d = (i % 2) ? mkOr({d, Eq{0, 0}}) : mkAnd({d, True{}});
+  EXPECT_EQ(store.eval(d, live), mk({0, 3, 6, 9}));
+  EXPECT_EQ(store.cardinality(d, live), 4u);
+  // De Morgan: Not(And(a,b)) == Or(Not a, Not b)
+  FilterExpr a = Eq{0, 0}, b = Range{1, 3, 9};
+  EXPECT_EQ(store.eval(mkNot(mkAnd({a, b})), live), store.eval(mkOr({mkNot(a), mkNot(b)}), live));
+  // Not(Or(x, Not x)) is empty.
+  EXPECT_TRUE(store.eval(mkNot(mkOr({a, mkNot(a)})), live).isEmpty());
+}
+
+TEST_F(MetadataSmall, NotRelativeToLiveNotUniverse) {
+  // Row 4 has attr0 == 1 but is not live: neither Eq nor Not(Eq) may return it.
+  EXPECT_FALSE(store.eval(Eq{0, 1}, live).contains(4));
+  EXPECT_FALSE(store.eval(mkNot(Eq{0, 1}), live).contains(4));
+  EXPECT_FALSE(store.eval(mkNot(Eq{0, 99}), live).contains(4));
+  EXPECT_EQ(store.eval(mkNot(Eq{0, 99}), live), live);
+  Roaring empty;
+  EXPECT_TRUE(store.eval(mkNot(Eq{0, 1}), empty).isEmpty());
+}
+
+TEST_F(MetadataSmall, CardinalityMatchesEval) {
+  const std::vector<FilterExpr> qs = {
+      True{},
+      Eq{0, 1},
+      Eq{0, 99},
+      Eq{7, 0},
+      In{0, {0, 2, 2, 50}},
+      In{0, {}},
+      Range{1, 2, 5},
+      Range{1, 5, 2},
+      Range{1, 0, UINT32_MAX},
+      mkAnd({}),
+      mkOr({}),
+      mkAnd({Eq{0, 0}}),
+      mkAnd({Eq{0, 0}, Range{1, 3, 9}}),
+      mkOr({Eq{1, 1}, Eq{1, 2}, Eq{0, 0}}),
+      mkNot(Eq{0, 1}),
+      mkNot(mkNot(Eq{0, 1})),
+      mkNot(mkAnd({Eq{0, 0}, Range{1, 3, 9}})),
+      mkAnd({mkNot(Eq{0, 0}), mkOr({Eq{1, 1}, Range{1, 5, 8}})}),
+  };
+  for (size_t i = 0; i < qs.size(); ++i)
+    EXPECT_EQ(store.cardinality(qs[i], live), store.eval(qs[i], live).cardinality())
+        << "query " << i;
+  Roaring empty;
+  for (size_t i = 0; i < qs.size(); ++i) EXPECT_EQ(store.cardinality(qs[i], empty), 0u) << i;
+}
+
+TEST_F(MetadataSmall, CardinalityAfterOverwrite) {
+  AttrValue av[1] = {{0, 2}};
+  store.put(0, av);
+  EXPECT_EQ(store.cardinality(Eq{0, 0}, live), 3u);
+  EXPECT_EQ(store.cardinality(Eq{0, 2}, live), store.eval(Eq{0, 2}, live).cardinality());
+}
+
 // ---- differential test ----
 #ifdef NDEBUG
 constexpr uint32_t kRows = 1000000;

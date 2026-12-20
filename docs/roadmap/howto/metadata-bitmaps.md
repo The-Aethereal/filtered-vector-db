@@ -23,3 +23,9 @@ and report end-to-end time (filter + search), with the filter share shown separa
 must be evaluated against the live set, not against [0, 2³²).
 
 **Test.** Randomized differential test against a naive scan (Day 3 Done-when).
+
+## Edge-case semantics and `cardinality()`
+
+- Absent is not 0: a row/attribute that was never `put()` reads as 0 from `get()` (column padding) but is in no inverted bitmap, so `Eq{a,0}` matches only rows explicitly stored with 0. `Not(...)` is relative to the live set, so absent rows are included in `Not(Eq{a,v})`.
+- `Range` with `lo > hi` is empty; bounds are inclusive (0 and UINT32_MAX are valid). `In{}`/`Or{}` are empty, `And{}` is `live`. Unknown attribute ids evaluate to empty (and `put()` ignores them).
+- `MetadataStore::cardinality(expr, live)` equals `eval(expr, live).cardinality()` but does not build a bitmap for True/Eq/In/Range/Not (uses `and_cardinality`; a node has one value per attribute, so per-value bitmaps of an attribute are disjoint and counts add). `And`/`Or` with 2+ kids fall back to `eval`. Use it for selectivity estimates in the planner.
