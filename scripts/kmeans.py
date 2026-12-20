@@ -10,7 +10,7 @@ import time
 import numpy as np
 import torch
 
-from vecs import parse_dataset, derived_dir, read_fvecs, write_fvecs, write_ivecs
+from vecs import parse_dataset, raw_paths, derived_dir, read_fvecs, write_fvecs, write_ivecs
 REPO_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 CHUNK = 20000  # points per distance block: 20000 x 1000 floats = 80 MB
@@ -38,8 +38,9 @@ def main():
 
     t0 = time.time()
     n, _ = parse_dataset(a.dataset)
-    base = read_fvecs(os.path.join(a.data_dir, "sift", "sift_base.fvecs"), n)
-    queries = read_fvecs(os.path.join(a.data_dir, "sift", "sift_query.fvecs"), a.queries)
+    base_p, query_p, _ = raw_paths(a.data_dir, a.dataset)
+    base = read_fvecs(base_p, n)
+    queries = read_fvecs(query_p, a.queries)
     n = base.shape[0]
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"N={n} d={base.shape[1]} Q={queries.shape[0]} k={a.k} device={dev}")

@@ -2,7 +2,15 @@
 import os
 import numpy as np
 
-KNOWN = {"sift10k": 10_000, "sift100k": 100_000, "sift1m": 1_000_000}
+KNOWN = {
+    "sift10k": 10_000, "sift100k": 100_000, "sift1m": 1_000_000,
+    "gist100k": 100_000, "gist1m": 1_000_000,
+}
+# raw-file family: (subdir of data/, base file, query file, official groundtruth file)
+FAMILY = {
+    "sift": ("sift", "sift_base.fvecs", "sift_query.fvecs", "sift_groundtruth.ivecs"),
+    "gist": ("gist", "gist_base.fvecs", "gist_query.fvecs", "gist_groundtruth.ivecs"),
+}
 
 
 def parse_dataset(name):
@@ -13,6 +21,13 @@ def parse_dataset(name):
         n = int(name.split(":", 1)[1])
         return n, f"custom{n}"
     raise ValueError(f"unknown dataset {name!r}")
+
+
+def raw_paths(data_dir, name):
+    """Return (base, query, groundtruth) paths of the raw files for a dataset name."""
+    fam = "gist" if name.startswith("gist") else "sift"  # custom:<N> uses SIFT
+    sub, b, q, g = FAMILY[fam]
+    return tuple(os.path.join(data_dir, sub, f) for f in (b, q, g))
 
 
 def derived_dir(data_dir, name):

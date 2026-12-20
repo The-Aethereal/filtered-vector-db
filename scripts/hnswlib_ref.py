@@ -17,7 +17,7 @@ import time
 import hnswlib
 import numpy as np
 
-from vecs import parse_dataset, read_fvecs
+from vecs import parse_dataset, raw_paths, read_fvecs
 
 
 def parse_index(path, dim):
@@ -86,9 +86,9 @@ def main():
         name = f"synthetic{a.synthetic}x{a.dim}"
     else:
         n, _ = parse_dataset(a.dataset)
-        sift = os.path.join(a.data_dir, "sift")
-        base = read_fvecs(os.path.join(sift, "sift_base.fvecs"), n)
-        queries = read_fvecs(os.path.join(sift, "sift_query.fvecs"), a.queries)
+        base_p, query_p, _ = raw_paths(a.data_dir, a.dataset)
+        base = read_fvecs(base_p, n)
+        queries = read_fvecs(query_p, a.queries)
         name = a.dataset
     n, dim = base.shape
     print(f"dataset={name} n={n} dim={dim} M={a.M} M0={2 * a.M} efC={a.efc} (hnswlib)")

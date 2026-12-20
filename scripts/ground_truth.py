@@ -12,7 +12,7 @@ import time
 import numpy as np
 import torch
 
-from vecs import parse_dataset, derived_dir, read_fvecs, read_ivecs, write_fvecs, write_ivecs
+from vecs import parse_dataset, raw_paths, derived_dir, read_fvecs, read_ivecs, write_fvecs, write_ivecs
 REPO_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 SLACK = 50
@@ -41,8 +41,9 @@ def main():
     ts = [int(v) for v in a.t.split(",")]
     n, _ = parse_dataset(a.dataset)
     out = derived_dir(a.data_dir, a.dataset)
-    base = read_fvecs(os.path.join(a.data_dir, "sift", "sift_base.fvecs"), n)
-    queries = read_fvecs(os.path.join(a.data_dir, "sift", "sift_query.fvecs"), a.queries)
+    base_p, query_p, gt_p = raw_paths(a.data_dir, a.dataset)
+    base = read_fvecs(base_p, n)
+    queries = read_fvecs(query_p, a.queries)
     n, nq, k = base.shape[0], queries.shape[0], a.k
     attrs = read_ivecs(os.path.join(out, "attrs.ivecs"))
     sel, cluster_id = attrs[:, 0], attrs[:, 3]
@@ -117,7 +118,7 @@ def main():
         if ("indep", 1000) not in res_ids:
             print("--check-official needs indep with t=1000")
         else:
-            off = read_ivecs(os.path.join(a.data_dir, "sift", "sift_groundtruth.ivecs"), nq)[:, :k]
+            off = read_ivecs(gt_p, nq)[:, :k]
             ids = res_ids[("indep", 1000)]
             good = 0
             for i in range(nq):

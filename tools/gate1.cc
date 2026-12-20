@@ -72,9 +72,9 @@ int main(int argc, char** argv) {
   size_t n;
   if (dataset == "sift10k")
     n = 10000;
-  else if (dataset == "sift100k")
+  else if (dataset == "sift100k" || dataset == "gist100k")
     n = 100000;
-  else if (dataset == "sift1m")
+  else if (dataset == "sift1m" || dataset == "gist1m")
     n = 1000000;
   else
     die("unknown dataset " + dataset);
@@ -83,8 +83,10 @@ int main(int argc, char** argv) {
   io::FloatVecs base, queries;
   io::IntVecs attrs;
   std::string err;
-  if (!io::read_fvecs(data_dir + "/sift/sift_base.fvecs", &base, &err, n)) die(err);
-  if (!io::read_fvecs(data_dir + "/sift/sift_query.fvecs", &queries, &err, nq)) die(err);
+  const std::string fam = dataset.rfind("gist", 0) == 0 ? "gist" : "sift";
+  if (!io::read_fvecs(data_dir + "/" + fam + "/" + fam + "_base.fvecs", &base, &err, n)) die(err);
+  if (!io::read_fvecs(data_dir + "/" + fam + "/" + fam + "_query.fvecs", &queries, &err, nq))
+    die(err);
   if (base.n < n) die("base file has fewer vectors than the dataset needs");
   nq = queries.n;
   const std::string attr_path = data_dir + "/derived/" + dataset + "/attrs.ivecs";
