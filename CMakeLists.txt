@@ -89,6 +89,11 @@ target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
 
+add_executable(gate2 tools/gate2.cc)
+target_link_libraries(gate2 PRIVATE vecdb_core)
+vecdb_set_warnings(gate2)
+vecdb_set_sanitizers(gate2)
+
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
   foreach(bm bm_smoke bm_bitmap bm_distance)
