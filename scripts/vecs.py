@@ -53,7 +53,9 @@ def _write(path, arr, dtype):
     out[:, 0] = d
     out[:, 1:] = arr.view("<i4")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    out.tofile(path)
+    tmp = path + ".tmp"  # write-then-rename: a killed run never leaves a truncated file
+    out.tofile(tmp)
+    os.replace(tmp, path)
 
 
 def write_fvecs(path, arr):
