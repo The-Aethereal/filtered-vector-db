@@ -23,6 +23,7 @@ add_library(vecdb_core
   src/index/hnsw.cc
   src/index/graph_stats.cc
   src/query/strategies.cc
+  src/query/cost_table.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
   src/storage/snapshot.cc
@@ -60,6 +61,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_db.cc
     tests/unit/test_snapshot.cc
     tests/unit/test_checkpoint.cc
+    tests/unit/test_cost_table.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
