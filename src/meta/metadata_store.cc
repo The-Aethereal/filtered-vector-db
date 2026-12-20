@@ -114,7 +114,9 @@ Result<std::unique_ptr<MetadataStore>> MetadataStore::load(SectionReader& r) {
   if (!cr.done()) return bad("trailing bytes in column section");
 
   ByteReader ir(ib);
-  for (auto& m : store->inverted_) {
+  for (size_t a = 0; a < store->inverted_.size(); ++a) {
+    auto& m = store->inverted_[a];
+    const auto& col = store->columns_[a];
     const uint32_t nvals = ir.u32();
     for (uint32_t i = 0; i < nvals && ir.ok(); ++i) {
       const uint32_t value = ir.u32(), nbytes = ir.u32();
@@ -124,7 +126,13 @@ Result<std::unique_ptr<MetadataStore>> MetadataStore::load(SectionReader& r) {
       // readSafe aborts on malformed input, so validate the bytes first.
       if (roaring::Roaring::serializedSizeInBytesSafe(p, raw.size()) != nbytes)
         return bad("bad bitmap");
-      m.emplace(value, roaring::Roaring::readSafe(p, raw.size()));
+      auto bm = roaring::Roaring::readSafe(p, raw.size());
+      // Same invariants put() keeps: no empty bitmaps, every id is a row of the column holding
+      // exactly this value, values strictly ascending (no duplicates).
+      if (bm.isEmpty() || bm.maximum() >= col.size()) return bad("bitmap ids outside column");
+      for (uint32_t id : bm)
+        if (col[id] != value) return bad("bitmap disagrees with column");
+      if (!m.emplace(value, std::move(bm)).second) return bad("duplicate inverted value");
     }
   }
   if (!ir.done()) return bad("bad inverted section");
