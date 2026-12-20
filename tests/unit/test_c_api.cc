@@ -1,0 +1,83 @@
+#include <gtest/gtest.h>
+#include <stdlib.h>
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "vecdb/c_api.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr uint32_t kDim = 4;
+
+std::string TempDir(const char* name) {
+  const fs::path p = fs::temp_directory_path() / (std::string("vecdb_capi_") + name);
+  fs::remove_all(p);
+  fs::create_directories(p);
+  return p.string();
+}
+
+void InsertAll(vecdb_handle* h) {
+  for (uint32_t i = 0; i < 50; ++i) {
+    const float v[kDim] = {static_cast<float>(i), 0.f, 0.f, 0.f};
+    const uint16_t a = 0;
+    const uint32_t val = i % 2;
+    ASSERT_EQ(vecdb_insert(h, i, v, 1, &a, &val), 0) << vecdb_last_error();
+  }
+}
+
+}  // namespace
+
+TEST(CApi, InsertSearchFilterReopen) {
+  const std::string dir = TempDir("basic");
+  const char* names[] = {"parity"};
+  vecdb_handle* h = vecdb_open(dir.c_str(), kDim, 1, names, VECDB_METRIC_L2, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  InsertAll(h);
+
+  const float q[kDim] = {10.2f, 0.f, 0.f, 0.f};
+  uint64_t ids[3];
+  float d[3];
+  ASSERT_EQ(vecdb_search(h, q, 3, nullptr, VECDB_STRATEGY_AUTO, ids, d), 3) << vecdb_last_error();
+  EXPECT_EQ(ids[0], 10u);
+  ASSERT_EQ(vecdb_search(h, q, 3, "parity=1", VECDB_STRATEGY_PRE, ids, d), 3);
+  EXPECT_EQ(ids[0], 11u);
+  for (int i = 0; i < 3; ++i) EXPECT_EQ(ids[i] % 2, 1u);
+
+  ASSERT_EQ(vecdb_remove(h, 10), 0);
+  ASSERT_EQ(vecdb_search(h, q, 1, "", VECDB_STRATEGY_AUTO, ids, d), 1);
+  EXPECT_NE(ids[0], 10u);
+  ASSERT_EQ(vecdb_checkpoint(h), 0) << vecdb_last_error();
+  vecdb_close(h);
+
+  h = vecdb_open(dir.c_str(), kDim, 1, names, VECDB_METRIC_L2, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  ASSERT_EQ(vecdb_search(h, q, 1, nullptr, VECDB_STRATEGY_AUTO, ids, d), 1);
+  EXPECT_EQ(ids[0], 11u);  // 10 was removed; 11 is nearer to 10.2 than 9
+  vecdb_close(h);
+}
+
+TEST(CApi, Errors) {
+  const std::string dir = TempDir("errors");
+  const char* names[] = {"a"};
+  EXPECT_EQ(vecdb_open(nullptr, kDim, 1, names, 0, 0), nullptr);
+  EXPECT_STRNE(vecdb_last_error(), "");
+  EXPECT_EQ(vecdb_open(dir.c_str(), kDim, 1, names, 99, 0), nullptr);
+  vecdb_handle* h = vecdb_open(dir.c_str(), kDim, 1, names, VECDB_METRIC_L2, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr);
+  const float v[kDim] = {1, 2, 3, 4};
+  EXPECT_EQ(vecdb_insert(h, 1, v, 0, nullptr, nullptr), 0);
+  EXPECT_NE(vecdb_insert(h, 1, v, 0, nullptr, nullptr), 0);  // duplicate
+  EXPECT_NE(vecdb_remove(h, 999), 0);
+  uint64_t id;
+  float dist;
+  EXPECT_EQ(vecdb_search(h, v, 1, "nope=1", 4, &id, &dist), -1);
+  EXPECT_EQ(vecdb_search(h, v, 1, "a=x", 4, &id, &dist), -1);
+  EXPECT_EQ(vecdb_search(h, v, 1, "garbage", 4, &id, &dist), -1);
+  EXPECT_EQ(vecdb_search(h, v, 1, nullptr, 42, &id, &dist), -1);
+  vecdb_close(h);
+  vecdb_close(nullptr);
+}
