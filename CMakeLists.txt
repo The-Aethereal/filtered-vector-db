@@ -8,6 +8,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(VECDB_BUILD_TESTS "Build unit tests" ON)
 option(VECDB_BUILD_BENCH "Build Google Benchmark micro-benchmarks" ON)
+option(VECDB_FUZZ "Build the libFuzzer WAL reader target (clang only)" OFF)
 set(VECDB_SANITIZE "" CACHE STRING "Sanitizer: '', 'address' (ASan+UBSan) or 'thread' (TSan)")
 
 include(cmake/Warnings.cmake)
@@ -52,6 +53,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_env.cc
     tests/unit/test_wal_writer.cc
     tests/unit/test_wal_reader.cc
+    tests/unit/test_wal_fuzz.cc
     tests/unit/test_fault_env.cc
     tests/unit/test_db.cc
     tests/unit/test_snapshot.cc
@@ -84,6 +86,17 @@ add_executable(gate1 tools/gate1.cc)
 target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
+
+# ---- libFuzzer (opt-in: cmake -DVECDB_FUZZ=ON with clang) ----
+if(VECDB_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "VECDB_FUZZ requires clang (-fsanitize=fuzzer)")
+  endif()
+  add_executable(fuzz_wal_reader tools/fuzz_wal_reader.cc)
+  target_link_libraries(fuzz_wal_reader PRIVATE vecdb_core)
+  target_compile_options(fuzz_wal_reader PRIVATE -fsanitize=fuzzer,address -g)
+  target_link_options(fuzz_wal_reader PRIVATE -fsanitize=fuzzer,address)
+endif()
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
