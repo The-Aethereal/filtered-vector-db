@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <queue>
 #include <span>
 #include <vector>
 
@@ -72,6 +74,7 @@ class HnswIndex {
   void set_entry_point(NodeId ep, int max_level);
   uint32_t max_degree(int level) const { return level == 0 ? p_.M0 : p_.M; }
   uint32_t dim() const { return dim_; }
+  DistFn dist_fn() const { return dist_; }
   const HnswParams& params() const { return p_; }
   // Algorithm 2: beam search inside one layer from `entry` (with distances), keeping the best `ef`.
   // Returns up to ef results sorted nearest first (ties by NodeId).
@@ -79,6 +82,10 @@ class HnswIndex {
                                      int level, SearchStats* st = nullptr) const;
 
  private:
+  template <class Pred>
+  std::vector<Neighbor> search_level0_filtered(const float* q, Neighbor ep, size_t k, size_t ef,
+                                               const Pred& pass, FilterMode mode, SearchStats* st,
+                                               uint64_t max_dist_comps) const;
   void add_backlink(NodeId nb, NodeId id, int level);  // Day 4: back-link + shrink
   std::vector<NodeId> select_heuristic(std::span<const Neighbor> cand, size_t m) const;  // Alg. 4
   const uint32_t* list0(NodeId id) const { return level0_.data() + size_t{id} * (1 + p_.M0); }
@@ -97,24 +104,84 @@ class HnswIndex {
   mutable VisitedPool visited_;
 };
 
-// Day 3 version: greedy descent through the upper layers (ef = 1), then an unfiltered level-0
-// search_layer with max(ef, k), keeping the first k passing results. Filter modes (strict /
-// permissive) and the DC budget arrive on Day 8.
+// Greedy descent through the upper layers (ef = 1, unfiltered), then a filtered level-0 search.
+// Strict: only neighbours that pass are visited (the level-0 entry is expanded even if it fails);
+// no distance is spent on failing nodes. Permissive: every neighbour is visited and expanded, only
+// passing nodes enter the result set. Both stop when the result set holds ef passing nodes and the
+// closest unexpanded candidate is farther than the worst of them, or when max_dist_comps (counted
+// over this whole search) is reached (st->budget_hit). A failing node is never returned.
 template <class Pred>
 std::vector<Neighbor> HnswIndex::search(const float* q, size_t k, size_t ef, const Pred& pass,
-                                        FilterMode, SearchStats* st, uint64_t) const {
+                                        FilterMode mode, SearchStats* st,
+                                        uint64_t max_dist_comps) const {
   if (max_level_ < 0 || k == 0) return {};
+  SearchStats local;  // this search's own counters (the budget is per search)
   Neighbor ep{entry_, dist_(q, vector(entry_), dim_)};
-  if (st) ++st->dist_comps;
+  local.dist_comps = 1;
   for (int l = max_level_; l > 0; --l) {
-    auto r = search_layer(q, std::span<const Neighbor>(&ep, 1), 1, l, st);
+    auto r = search_layer(q, std::span<const Neighbor>(&ep, 1), 1, l, &local);
     ep = r.front();
   }
-  auto r = search_layer(q, std::span<const Neighbor>(&ep, 1), std::max(ef, k), 0, st);
-  std::vector<Neighbor> out;
-  for (const auto& nb : r) {
-    if (out.size() == k) break;
-    if (pass(nb.id)) out.push_back(nb);
+  auto out = search_level0_filtered(q, ep, k, std::max(ef, k), pass, mode, &local, max_dist_comps);
+  if (st) {
+    st->dist_comps += local.dist_comps;
+    st->hops += local.hops;
+    st->visited += local.visited;
+    st->budget_hit = st->budget_hit || local.budget_hit;
+  }
+  return out;
+}
+
+template <class Pred>
+std::vector<Neighbor> HnswIndex::search_level0_filtered(const float* q, Neighbor ep, size_t k,
+                                                        size_t ef, const Pred& pass,
+                                                        FilterMode mode, SearchStats* st,
+                                                        uint64_t max_dist_comps) const {
+  const bool strict = mode == FilterMode::Strict;
+  auto vis = visited_.acquire();
+  vis->reset(n_);
+  // cand: min-heap of nodes to expand (passing or not); best: max-heap of the ef best PASSING
+  // nodes.
+  std::priority_queue<Neighbor, std::vector<Neighbor>, std::greater<>> cand;
+  std::priority_queue<Neighbor> best;
+  vis->mark(ep.id);
+  ++st->visited;
+  cand.push(ep);
+  if (pass(ep.id)) best.push(ep);
+  bool stop = false;
+  while (!cand.empty() && !stop) {
+    const Neighbor c = cand.top();
+    if (best.size() >= ef && best.top() < c) break;
+    cand.pop();
+    ++st->hops;
+    for (NodeId nb : neighbors(c.id, 0)) {
+      if (vis->visited(nb)) continue;
+      vis->mark(nb);
+      ++st->visited;
+      const bool ok = pass(nb);
+      if (strict && !ok) continue;
+      if (st->dist_comps >= max_dist_comps) {
+        st->budget_hit = true;
+        stop = true;
+        break;
+      }
+      const Neighbor x{nb, dist_(q, vector(nb), dim_)};
+      ++st->dist_comps;
+      if (best.size() < ef || x < best.top()) {
+        cand.push(x);
+        if (ok) {
+          best.push(x);
+          if (best.size() > ef) best.pop();
+        }
+      }
+    }
+  }
+  visited_.release(std::move(vis));
+  while (best.size() > k) best.pop();
+  std::vector<Neighbor> out(best.size());
+  for (size_t i = out.size(); i-- > 0;) {
+    out[i] = best.top();
+    best.pop();
   }
   return out;
 }
