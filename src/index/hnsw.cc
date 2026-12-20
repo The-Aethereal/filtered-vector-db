@@ -287,23 +287,25 @@ Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader& r, DistFn dist
   if (offsets[0] != 0 || offsets[n] != flat.size()) return bad("bad upper offsets");
   idx->upper_.resize(n);
   for (uint64_t i = 0; i < n; ++i) {
-    if (idx->levels_[i] > kMaxLevel) return bad("level out of range");
+    if (idx->levels_[i] > kMaxLevel || static_cast<int>(idx->levels_[i]) > max_level)
+      return bad("level out of range");
     if (offsets[i + 1] < offsets[i] || offsets[i + 1] - offsets[i] != idx->levels_[i] * ustride)
       return bad("upper offsets do not match levels");
     idx->upper_[i].assign(flat.begin() + static_cast<std::ptrdiff_t>(offsets[i]),
                           flat.begin() + static_cast<std::ptrdiff_t>(offsets[i + 1]));
   }
   if (n > 0 && idx->levels_[entry] != max_level) return bad("entry point level != max_level");
-  const auto list_ok = [&](const uint32_t* slot, uint32_t cap_deg) {
+  // A neighbour at level L must itself have level >= L, or neighbors(nb, L) reads out of range.
+  const auto list_ok = [&](const uint32_t* slot, uint32_t cap_deg, uint32_t level) {
     if (slot[0] > cap_deg) return false;
     for (uint32_t k = 1; k <= slot[0]; ++k)
-      if (slot[k] >= n) return false;
+      if (slot[k] >= n || idx->levels_[slot[k]] < level) return false;
     return true;
   };
   for (uint64_t i = 0; i < n; ++i) {
-    if (!list_ok(idx->level0_.data() + i * stride, p.M0)) return bad("bad level-0 list");
+    if (!list_ok(idx->level0_.data() + i * stride, p.M0, 0)) return bad("bad level-0 list");
     for (uint32_t l = 0; l < idx->levels_[i]; ++l)
-      if (!list_ok(idx->upper_[i].data() + l * ustride, p.M)) return bad("bad upper list");
+      if (!list_ok(idx->upper_[i].data() + l * ustride, p.M, l + 1)) return bad("bad upper list");
   }
   return idx;
 }
