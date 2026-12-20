@@ -140,6 +140,9 @@ Status FaultInjectionEnv::NewSequentialFile(const std::string& path,
                                             std::unique_ptr<SequentialFile>* out) {
   return base_->NewSequentialFile(path, out);
 }
+Status FaultInjectionEnv::LockFile(const std::string& path, std::unique_ptr<FileLock>* out) {
+  return base_->LockFile(path, out);
+}
 uint64_t FaultInjectionEnv::FileSize(const std::string& path) { return base_->FileSize(path); }
 Status FaultInjectionEnv::List(const std::string& dir, std::vector<std::string>* out) {
   return base_->List(dir, out);

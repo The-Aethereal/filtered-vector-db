@@ -39,6 +39,10 @@ class VecDB {
                                                       SearchStats* = nullptr);
   Status Checkpoint();  // snapshot + WAL rotation
   Status Compact();     // rebuild without tombstones
+  // Syncs the WAL (so a clean close is durable under EveryN/None too) and releases the directory
+  // lock. Idempotent; later calls return InvalidArgument. The destructor calls it, ignoring the
+  // error: call Close() yourself to learn whether the final sync succeeded.
+  Status Close();
   ~VecDB();
   VecDB(const VecDB&) = delete;
   VecDB& operator=(const VecDB&) = delete;

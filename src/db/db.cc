@@ -24,6 +24,7 @@ namespace vecdb {
 namespace {
 
 // db/ snapshot sections (ids 300-399, see section_ids.h).
+constexpr uint32_t kMaxDim = 65536;   // HNSW load refuses more, so such a DB could never recover
 constexpr uint32_t kSecDbMeta = 300;  // u32 dim, u32 metric, u32 n_attrs, u64 last_lsn, u64 n_nodes
 constexpr uint32_t kSecDbIdMap = 301;  // n_nodes x u64: NodeId -> VecId (live or tombstone)
 constexpr uint32_t kSecDbLive = 302;   // Roaring portable bytes: live NodeIds
@@ -53,6 +54,7 @@ struct VecDB::Impl {
   Options opts;
   std::unique_ptr<Env> owned_env;
   Env* env = nullptr;
+  std::unique_ptr<FileLock> dir_lock;  // declared before wal: released after it is destroyed
   DistFn dist = nullptr;
   std::unique_ptr<HnswIndex> index;
   std::unique_ptr<MetadataStore> meta;
@@ -62,7 +64,8 @@ struct VecDB::Impl {
   roaring::Roaring live;                         // live NodeIds
   uint64_t last_lsn = 0;
   uint64_t wal_first_lsn = 1;  // first_lsn of the open WAL segment
-  Status poison;               // ok until the first WAL failure
+  Status poison;               // ok until the first WAL failure (or Close)
+  bool closed = false;
   std::mutex mu;
 
   // Shared by Insert and WAL replay: the in-memory effect of an Insert record.
@@ -280,10 +283,31 @@ struct VecDB::Impl {
 };
 
 VecDB::VecDB(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
-VecDB::~VecDB() = default;
+VecDB::~VecDB() {
+  if (impl_) (void)Close();  // clean close is durable; an error here cannot be reported
+}
+
+Status VecDB::Close() {
+  Impl& d = *impl_;
+  std::lock_guard<std::mutex> lock(d.mu);
+  if (d.closed) return Status::OK();
+  d.closed = true;
+  Status s = d.poison;  // a poisoned DB has nothing trustworthy left to sync
+  if (s.ok() && d.wal) {
+    s = d.wal->Sync();
+    if (!s.ok()) d.poison = s;
+  }
+  if (d.poison.ok()) d.poison = Status::InvalidArgument("VecDB is closed");
+  d.wal.reset();
+  d.dir_lock.reset();
+  return s;
+}
 
 Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
-  if (opts.dim == 0) return Status::InvalidArgument("dim must be > 0");
+  if (opts.dim == 0 || opts.dim > kMaxDim)
+    return Status::InvalidArgument("dim must be in 1..65536");
+  if (opts.schema.attrs.size() > kMaxAttrs)
+    return Status::InvalidArgument("schema has more than kMaxAttrs (16) attributes");
   if (opts.dir.empty()) return Status::InvalidArgument("dir must not be empty");
   DistFn dist = nullptr;
   if (opts.metric == Metric::L2) {
@@ -305,6 +329,11 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
   std::error_code ec;
   std::filesystem::create_directories(opts.dir, ec);
   if (ec) return Status::IOError("create_directories " + opts.dir + ": " + ec.message());
+
+  // One VecDB per directory. An Env without LockFile support (NotImplemented) runs unlocked.
+  if (Status s = impl->env->LockFile(opts.dir + "/LOCK", &impl->dir_lock);
+      !s.ok() && s.code() != Status::Code::kNotImplemented)
+    return s;
 
   impl->dist = dist;
   if (Status s = impl->Recover(); !s.ok()) return s;

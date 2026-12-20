@@ -2,6 +2,7 @@
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -92,6 +93,17 @@ class PosixSequentialFile final : public SequentialFile {
   int fd_;
 };
 
+// flock() locks belong to the open file description, so two opens in one process also conflict
+// (fcntl locks would not), and the lock goes away if the process dies.
+class PosixFileLock final : public FileLock {
+ public:
+  explicit PosixFileLock(int fd) : fd_(fd) {}
+  ~PosixFileLock() override { ::close(fd_); }
+
+ private:
+  int fd_;
+};
+
 class PosixEnv final : public Env {
  public:
   Status NewWritableFile(const std::string& path, std::unique_ptr<WritableFile>* out) override {
@@ -151,6 +163,25 @@ class PosixEnv final : public Env {
       if (name != "." && name != "..") out->push_back(std::move(name));
     }
     std::sort(out->begin(), out->end());
+    return Status::OK();
+  }
+  Status LockFile(const std::string& path, std::unique_ptr<FileLock>* out) override {
+    int fd;
+    do {
+      fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return ErrnoStatus("open", path, errno);
+    int rc;
+    do {
+      rc = ::flock(fd, LOCK_EX | LOCK_NB);
+    } while (rc != 0 && errno == EINTR);
+    if (rc != 0) {
+      const int err = errno;
+      ::close(fd);
+      if (err == EWOULDBLOCK) return Status::IOError("locked by another process: " + path);
+      return ErrnoStatus("flock", path, err);
+    }
+    *out = std::make_unique<PosixFileLock>(fd);
     return Status::OK();
   }
   Status Remove(const std::string& path) override {

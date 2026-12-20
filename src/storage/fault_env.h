@@ -43,6 +43,7 @@ class FaultInjectionEnv final : public Env {
   Status Truncate(const std::string& path, uint64_t size) override;
   Status List(const std::string& dir, std::vector<std::string>* out) override;
   Status Remove(const std::string& path) override;
+  Status LockFile(const std::string& path, std::unique_ptr<FileLock>* out) override;
 
  private:
   friend class FaultWritable;
