@@ -28,5 +28,3 @@ TEST(Interfaces, StubsReportNotImplemented) {
   EXPECT_TRUE(is_error(VecDB::Open(Options{})));
   EXPECT_TRUE(is_error(WalWriter::Create(nullptr, "x", 4, 1, SyncPolicy::EveryRecord)));
 }
-
-TEST(Interfaces, WalNotYetImplemented) { GTEST_SKIP() << "Days 5-6: WAL writer/reader"; }

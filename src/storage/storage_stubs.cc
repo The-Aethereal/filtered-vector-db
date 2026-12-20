@@ -4,13 +4,6 @@
 
 namespace vecdb {
 
-Result<std::unique_ptr<WalReader>> WalReader::Open(Env*, const std::string&, uint32_t) {
-  return Status::NotImplemented("WalReader::Open");
-}
-std::optional<WalRecord> WalReader::Next() { return std::nullopt; }
-TailState WalReader::state() const { return TailState::Clean; }
-uint64_t WalReader::valid_bytes() const { return 0; }
-
 void SectionWriter::add(uint32_t, std::span<const std::byte>) {}
 Status SectionWriter::commit(Env*, const std::string&, uint64_t) {
   return Status::NotImplemented("SectionWriter::commit");

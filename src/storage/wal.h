@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -59,12 +60,54 @@ class WalWriter {
 
 enum class TailState { Clean, TornTail, Corruption };
 
+// Reads one segment. Open() reads the whole file and validates it with the reader rule
+// (docs/wal_format.md §5): corruption (or a bad/mismatched header) makes Open fail with
+// Status::Corruption naming the offset ("refuse to open"); dim mismatch -> InvalidArgument. After
+// a successful Open, state() is Clean or TornTail and Next() yields exactly the good records.
+// The segment is held in memory (segments are bounded by checkpoints).
 class WalReader {
  public:
   static Result<std::unique_ptr<WalReader>> Open(Env*, const std::string& path, uint32_t dim);
   std::optional<WalRecord> Next();
   TailState state() const;
-  uint64_t valid_bytes() const;
+  uint64_t valid_bytes() const;  // end of the last good record (0: no valid header)
+
+  // Additions (Day 6).
+  uint64_t first_lsn() const { return first_lsn_; }  // 0 if the header was empty/torn
+  uint64_t last_lsn() const { return last_lsn_; }    // first_lsn - 1 if no records
+  uint64_t file_bytes() const { return data_.size(); }
+
+ private:
+  WalReader() = default;
+  Status Validate(const std::string& path);
+
+  std::vector<std::byte> data_;
+  uint32_t dim_ = 0;
+  uint64_t first_lsn_ = 0, last_lsn_ = 0, valid_ = 0, pos_ = 0;
+  TailState state_ = TailState::Clean;
 };
+
+// Max legal Insert payload for `dim` (docs/wal_format.md §4).
+constexpr uint64_t wal_max_record_bytes(uint32_t dim) {
+  return 8 + 8 + 4 * uint64_t{dim} + 2 + 6 * uint64_t{kMaxAttrs};
+}
+// "wal-<first_lsn:020>.log"
+std::string wal_segment_name(uint64_t first_lsn);
+
+struct WalReplayResult {
+  uint64_t last_lsn = 0;  // last LSN seen in the WAL (after_lsn if none)
+  uint64_t applied = 0;   // records passed to apply (lsn > after_lsn)
+  TailState newest_tail = TailState::Clean;
+  uint64_t truncated_bytes = 0;  // removed from the newest segment's torn tail
+  std::string newest_segment;    // file name, empty if none or if it was deleted (no valid header)
+};
+
+// Recovery: reads every wal-*.log in `dir` in LSN order and calls apply(record) for each record
+// with lsn > after_lsn (the snapshot's last_lsn). LSNs must continue without gaps, from at most
+// after_lsn + 1, across segments; a torn tail is allowed only in the newest segment, which is then
+// truncated to valid_bytes (or deleted if not even its header is valid) and the dir synced.
+// Anything else bad -> Status::Corruption. An error from apply is returned as is.
+Status ReplayWal(Env*, const std::string& dir, uint32_t dim, uint64_t after_lsn,
+                 const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out);
 
 }  // namespace vecdb

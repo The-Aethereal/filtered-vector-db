@@ -62,17 +62,27 @@ At each record offset the reader classifies what it finds:
    non-zero byte after it → **corruption**: refuse to open, report the offset. Never skip or drop
    a record in the middle.
 
-Before accepting a torn tail (rules 1 and 4): scan the remaining bytes (at most ~one record)
-for any offset that parses as a good record with an LSN above the last good one → if found, **corruption**.
+Before accepting a torn tail (rules 1 and 4): (a) the tail's non-zero part (from this offset to
+the last non-zero byte) must fit in `9 + MAX_RECORD_BYTES` — a real torn tail is at most one partial
+record; trailing zeros (file extended but not written, e.g. a whole page) don't count — else
+**corruption**; (b) scan that part for any offset holding a CRC-valid record with an LSN above the
+last good one → if found, **corruption**.
 
 A torn tail is allowed **only in the newest segment**; any bad ending in an older segment is
 corruption. Accepted torn tail → truncate the file to `valid_bytes` (end of the last good record)
-before appending again. Header: the newest segment with < 28 bytes, or a bad header that is all
-zero, means nothing in it was acked → treat as empty (`valid_bytes = 0`, rewrite header). A bad
+before appending again. Header: the newest segment with < 28 bytes, or an all-zero file, means
+nothing in it was acked → `valid_bytes = 0`, TornTail; replay deletes that segment and syncs the
+dir (the next writer creates a fresh one at `last_lsn + 1`). An all-zero header followed by data
+is corruption. A bad
 header anywhere else, wrong magic/version, or `dim` mismatch → refuse to open.
 
 `TailState`: `Clean` (ends exactly after a good record, or right after the header when the
 segment is empty), `TornTail`, `Corruption`.
+
+Implementation (Day 6): `WalReader::Open` validates the whole segment; corruption makes `Open`
+fail with `Status::Corruption` and the offset, so `state()` after a successful Open is `Clean` or
+`TornTail`. `ReplayWal` (wal.h) applies the cross-segment rules (order, no LSN gaps, torn tail
+only in the newest segment, truncate it).
 
 ## Review notes (A, 2026-12-20)
 - `kMaxAttrs` made a format constant: the frozen `WalReader::Open(Env*, path, dim)` has no schema.
