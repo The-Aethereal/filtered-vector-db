@@ -157,6 +157,10 @@ if(VECDB_FUZZ)
   target_compile_options(fuzz_wal_reader PRIVATE -fsanitize=fuzzer,address -g)
   target_link_options(fuzz_wal_reader PRIVATE -fsanitize=fuzzer,address)
 endif()
+add_executable(paper_search tools/paper_search.cc)
+target_link_libraries(paper_search PRIVATE vecdb_core)
+vecdb_set_warnings(paper_search)
+vecdb_set_sanitizers(paper_search)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
