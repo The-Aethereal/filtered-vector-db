@@ -1,0 +1,56 @@
+# Gates 0–3
+
+A gate is a checkpoint where we compare the project with the plan and, if we are behind, take
+cuts from the ordered cut list (`docs/roadmap/risks-and-cuts.md`, `docs/PLAN.md`). Every cut gets
+one sentence of why in `docs/adr/`.
+
+| Gate | Day | Status |
+|---|---|---|
+| 0 | 2 | PASS 2026-12-20 (sift100k; official SIFT1M GT match 1.0000) |
+| 1 | 7 | PASS 2026-12-20 (sift100k) |
+| 2 | 12 | Open: `gate2` tool written; CI/ASan/CLI items pending |
+| 3 | see `docs/roadmap/day-17.md` | Not reached |
+
+## Gate 0 — measuring stick is right (Day 2)
+- Criterion: C++ brute force on 100 filtered queries equals the Python (GPU-free) ground truth.
+- Command: `./build/release/bench_filtered --dataset sift100k --gate0`
+- Result: PASS.
+- If it fails: fix before any HNSW work (re-verify GT; see risk 5).
+
+## Gate 1 — durability v0 (Day 7)
+- Criterion: insert 100k through the WAL, exit without checkpoint, reopen: identical ids in identical
+  order on 1,000 queries.
+- Command: `./build/release/gate1 --dataset sift100k --queries 1000 --sync none`
+- Result: PASS. 100k inserts 31.5 s, replay 34.6 s, WAL 53.7 MiB, 1000 queries identical.
+- Cuts triggered: more than one day behind means cuts 1–3 (NEON, pybind11, ACORN two-hop). Not
+  triggered by this result; record the decision in `docs/adr/`.
+
+## Gate 2 — health check (Day 12)
+Criteria (docs/roadmap/day-12.md):
+1. CI green, including the ASan job with 20 crash-harness iterations (manual: check CI).
+2. `vecdb_cli build` + `search` reach recall@10 >= 0.97 vs brute force on SIFT10k, and the
+   kill-and-reopen test passes (CLI test suite).
+3. `docs/adr/0002-scope.md` records status vs plan and any cuts.
+4. Engine end to end (automated by `tools/gate2.cc`): filtered recall per strategy and
+   selectivity; reopen after a mid-build checkpoint; deletes survive reopen; reopen from
+   snapshot alone.
+- Command: `./build/release/gate2 --dataset sift100k --queries 200 --sync none`
+  (needs `data/derived/sift100k/{attrs.ivecs,gt/indep_s*}`; use `--dataset sift10k` for a quick run).
+  Exit 0 = pass, 1 = fail, 2 = usage/IO error. Prints `[PASS]`, `[FAIL]`, `[INFO]` or `[SKIP]` per line.
+- Thresholds (mean recall@10): auto >= 0.95 at all selectivities; pre >= 0.99; post and strict
+  >= 0.90 at 50% and >= 0.95 at 100% (informational below); permissive >= 0.90 at 0.1–10%,
+  >= 0.95 at 50–100%. Edit the table in `gate2.cc` if the measured curve justifies it.
+- Note: `Strategy` was still ignored by `VecDB::Search` on the base this tool was written
+  against (all runs behave as permissive). Strategy rows become meaningful once the planner
+  branch is merged.
+- If still behind: take cuts 4–7 (thread/sync mini-benchmarks, planner v2, compaction,
+  anti-correlated regime) and record each in `docs/adr/0002-scope.md`.
+
+## Gate 3 — see `docs/roadmap/day-17.md`
+Criteria are defined there; fill in this section when Day 17 is reached. Cuts 8–10 (power-loss
+simulation, deletes, concurrency) are last resort only; 9 and 10 also remove VectorForge bonus points.
+
+## Never cut
+Hand-written HNSW checked against brute force; WAL + recovery + kill -9 harness; four strategies
+plus planner v1; SIMD; the final chart; the VectorForge requirements (cosine kernel, CLI bulk build,
+paper search, 1k/10k/100k/1M table, DESIGN.md).

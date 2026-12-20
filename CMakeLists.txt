@@ -117,6 +117,10 @@ add_executable(powerloss_loop tools/powerloss_loop.cc)
 target_link_libraries(powerloss_loop PRIVATE vecdb_core)
 vecdb_set_warnings(powerloss_loop)
 vecdb_set_sanitizers(powerloss_loop)
+add_executable(gate2 tools/gate2.cc)
+target_link_libraries(gate2 PRIVATE vecdb_core)
+vecdb_set_warnings(gate2)
+vecdb_set_sanitizers(gate2)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
