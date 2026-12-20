@@ -1,5 +1,6 @@
 // WAL segment reader and replay loop. Format and reader rule: docs/wal_format.md §3–§5.
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -229,7 +230,11 @@ Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_
     if (!std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) {
       continue;
     }
-    segs.emplace_back(std::stoull(digits), n);
+    uint64_t first = 0;  // 20 digits can exceed u64: skip such a name instead of throwing
+    if (std::from_chars(digits.data(), digits.data() + digits.size(), first).ec != std::errc()) {
+      continue;
+    }
+    segs.emplace_back(first, n);
   }
   std::sort(segs.begin(), segs.end());
 
@@ -278,6 +283,18 @@ Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_
       if (r.state() == TailState::TornTail) {
         out->truncated_bytes = r.file_bytes() - r.valid_bytes();
         s = env->Truncate(path, r.valid_bytes());
+        if (!s.ok()) return s;
+        // A truncate is not durable until the file is fsynced. Without this, a power loss after
+        // the next segment is acked could bring the torn tail back into what is then an OLDER
+        // segment, which the reader rule calls corruption.
+        std::unique_ptr<WritableFile> f;
+        s = env->NewAppendableFile(path, &f);
+        if (s.ok()) s = f->Sync();
+        if (s.ok()) {
+          s = f->Close();
+        } else {
+          (void)f->Close();
+        }
         if (!s.ok()) return s;
       }
     }
