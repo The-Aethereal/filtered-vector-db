@@ -174,7 +174,7 @@ void write_json(const Args& a, const Data& d, const std::vector<Point>& pts) {
   std::string out = a.out;
   if (out.empty())
     out = "results/" + std::string(date) + "_" + (commit.empty() ? "nogit" : commit) + "_" +
-          a.dataset + "_" + a.regime + ".json";
+          a.dataset + "_" + (a.gate0 ? std::string("gate0") : a.regime) + ".json";
   std::ofstream f(out);
   if (!f) die("cannot write " + out + " (does results/ exist?)");
   f << "{\n  \"run\": {\"date\": \"" << date << "\", \"commit\": \"" << commit
