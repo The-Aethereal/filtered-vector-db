@@ -2,29 +2,28 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 3 (roadmap day; see docs/PLAN.md)
+**Current day:** 4 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 2 · A — code done (by Claude for B): BruteForce, recall@k (ties by distance), bench_filtered skeleton (JSON results, --gate0, --regime official). **A: review the Day 1–2 commits**, esp. the frozen headers.
+Day 3 · A — done (by Claude for B): flat level-0 layout, stateless hash levels, visited pool, search_layer.
 
 ## Next
-- Human: real-data checks (see B.md Next). Then Day 3 · A — HNSW layout, stateless levels, search_layer.
+- Day 4 · A — insert with simple selection, back-links + shrink, graph_diag; SIFT100k recall@10 ≥ 0.90 at ef=100.
 
 ## Day checklist
-- [x] Day 1 skeleton + CI (green on GitHub)
-- [x] BruteForce (heap top-k, ties by NodeId) + tests
-- [x] recall@k = hits by distance / min(k, |S|) + tests
-- [x] bench_filtered: run info (commit, dirty, host, CPU, build) + per-point recall/QPS/DC/|S| → results/*.json
-- [x] ↔ Interfaces frozen: hnsw.h, filter.h, metadata_store.h, env.h, wal.h, snapshot.h, db.h (stubs compile; skipped tests mark the day each is implemented)
-- [x] Gate 0 on synthetic data (20k×32, 200 queries, 15 filters): PASS
-- [x] Real data: official SIFT1M GT match on 1,000 queries = 1.0000
-- [x] Real data: Gate 0 on sift100k — PASS (15/15 filters, recall 1.0, |S| matches)
+- [x] Layout: level 0 = one uint32 array, stride 1+M0, zero-filled; upper levels per node (1+M per level); vectors 64-byte aligned
+- [x] Level = floor(-ln(u)·mL), u = ((splitmix64(seed^node) >> 11) + 1)·2^-53 ∈ (0,1]; capped at 16
+- [x] Visited pool: epoch-stamped array, one list per search (pool behind a mutex)
+- [x] search_layer: candidate min-heap + result max-heap, stop rule, ties by (dist, NodeId)
+- [x] Tests: 20×20 grid exact top-10 from 4 queries; levels deterministic; histogram ratio ≈ 1/M; hash extremes finite
+- [x] Added to the frozen hnsw.h (additions only): add_node, set_neighbors, set_entry_point, search_layer, max_degree
 
 ## Blockers / open questions
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-20 day03: HNSW layout, levels, visited pool, search_layer + tests (by Claude for B)
 - 2026-12-20 day02: DONE — Gate 0 PASS on sift100k; official SIFT1M match 1.0000
 - 2026-12-20 day02: brute force, recall, bench_filtered, frozen interface stubs, Gate 0 synthetic PASS (by Claude for B)
 - 2026-12-20 day01: skeleton, presets, deps, CI, smoke tests (by Claude for B; 8 tests pass on gcc debug/asan/release + clang)

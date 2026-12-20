@@ -18,3 +18,7 @@ inline bool operator<(const Neighbor& a, const Neighbor& b) {
 }
 
 }  // namespace vecdb
+
+namespace vecdb {
+inline bool operator>(const Neighbor& a, const Neighbor& b) { return b < a; }
+}  // namespace vecdb

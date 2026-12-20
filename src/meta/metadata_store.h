@@ -1,8 +1,11 @@
 // Columns + inverted Roaring bitmaps. FROZEN INTERFACE (Day 2) — implementation Day 3 (B).
 #pragma once
 
+#include <cstdint>
+#include <map>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "core/types.h"
 #include "meta/filter.h"
@@ -25,7 +28,11 @@ class MetadataStore {
   static Result<std::unique_ptr<MetadataStore>> load(SectionReader&);
 
  private:
+  roaring::Roaring eval_node(const FilterExpr&, const roaring::Roaring& live) const;
+
   Schema schema_;
+  std::vector<std::vector<uint32_t>> columns_;                  // [attr][NodeId]
+  std::vector<std::map<uint32_t, roaring::Roaring>> inverted_;  // [attr][value] -> ids
 };
 
 }  // namespace vecdb

@@ -21,6 +21,7 @@ add_library(vecdb_core
   src/distance/scalar.cc
   src/index/hnsw.cc
   src/meta/metadata_store.cc
+  src/meta/filter_eval.cc
   src/storage/storage_stubs.cc
   src/db/db.cc
 )
@@ -38,6 +39,8 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_vecs.cc
     tests/unit/test_brute_force.cc
     tests/unit/test_interfaces.cc
+    tests/unit/test_hnsw.cc
+    tests/unit/test_metadata.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
@@ -57,7 +60,9 @@ vecdb_set_sanitizers(bench_filtered)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
-  add_executable(bm_smoke bench/micro/bm_smoke.cc)
-  target_link_libraries(bm_smoke PRIVATE vecdb_core benchmark::benchmark_main)
-  vecdb_set_warnings(bm_smoke)
+  foreach(bm bm_smoke bm_bitmap)
+    add_executable(${bm} bench/micro/${bm}.cc)
+    target_link_libraries(${bm} PRIVATE vecdb_core benchmark::benchmark_main)
+    vecdb_set_warnings(${bm})
+  endforeach()
 endif()
