@@ -511,7 +511,7 @@ void WriteMeta(Sections& s, const MetaParsed& p) {
 TEST_F(SnapshotFuzzTest, MetadataSemanticallyBadSectionsAreRejected) {
   ASSERT_EQ(ParseMeta(meta_secs_, 3).cols[0].size(), 400u);
   const auto edit = [&](std::function<bool(MetaParsed&)> f) {
-    return [this, f](Sections& s) {
+    return [f](Sections& s) {
       MetaParsed p = ParseMeta(s, 3);
       if (!f(p)) return false;
       WriteMeta(s, p);
