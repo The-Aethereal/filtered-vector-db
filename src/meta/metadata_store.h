@@ -22,6 +22,9 @@ class MetadataStore {
  public:
   explicit MetadataStore(Schema);
   void put(NodeId, std::span<const AttrValue>);
+  // Drops the node from every inverted bitmap (a deleted node stays in the columns, which are
+  // positional). Idempotent; emptied value entries are erased so save() stays deterministic.
+  void erase(NodeId);
   uint32_t get(NodeId, AttrId) const;  // column read, for post-filter
   roaring::Roaring eval(const FilterExpr&, const roaring::Roaring& live) const;  // Not is vs live
   void save(SectionWriter&) const;

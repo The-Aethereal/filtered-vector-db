@@ -15,6 +15,7 @@
 
 #include "core/bytes.h"
 #include "meta/metadata_store.h"
+#include "query/strategies.h"
 #include "roaring/roaring.hh"
 #include "storage/posix_env.h"
 #include "storage/section_ids.h"
@@ -63,7 +64,7 @@ struct VecDB::Impl {
   uint64_t last_lsn = 0;
   uint64_t wal_first_lsn = 1;  // first_lsn of the open WAL segment
   Status poison;               // ok until the first WAL failure
-  std::mutex mu;
+  mutable std::mutex mu;
 
   // Shared by Insert and WAL replay: the in-memory effect of an Insert record.
   Status ApplyInsert(VecId id, const float* vec, std::span<const AttrValue> attrs) {
@@ -81,6 +82,7 @@ struct VecDB::Impl {
     auto it = id_to_node.find(id);
     if (it == id_to_node.end()) return Status::NotFound("id not live");
     live.remove(it->second);
+    meta->erase(it->second);
     id_to_node.erase(it);
     return Status::OK();
   }
@@ -361,28 +363,44 @@ Status VecDB::Remove(VecId id) {
 }
 
 Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float> q, size_t k,
-                                                           const FilterExpr& filter, Strategy,
-                                                           SearchStats* stats) {
+                                                           const FilterExpr& filter,
+                                                           Strategy strategy, SearchStats* stats) {
   Impl& d = *impl_;
   std::lock_guard<std::mutex> lock(d.mu);
   if (!d.poison.ok()) return d.poison;
   if (q.size() != d.opts.dim) return Status::InvalidArgument("query size != dim");
 
   std::vector<std::pair<VecId, float>> out;
+  if (d.live.isEmpty() || k == 0) return out;  // everything is a tombstone: nothing to return
   auto emit = [&](const std::vector<Neighbor>& nbs) {
     out.reserve(nbs.size());
     for (const Neighbor& nb : nbs) out.emplace_back(d.node_to_id[nb.id], nb.dist);
   };
   const size_t ef = std::max<size_t>(k, 100);
-  if (std::holds_alternative<True>(filter)) {
+  // pass = filter AND NOT tombstones: eval() is already restricted to live, for every strategy.
+  const roaring::Roaring allowed = d.meta->eval(filter, d.live);
+  if (strategy != Strategy::Auto) {
+    emit(search_filtered(strategy, *d.index, q.data(), k, ef, allowed, stats));
+  } else if (std::holds_alternative<True>(filter)) {
     auto pass = [&](NodeId n) { return d.live.contains(n); };
     emit(d.index->search(q.data(), k, ef, pass, FilterMode::Permissive, stats));
   } else {
-    const roaring::Roaring allowed = d.meta->eval(filter, d.live);  // already restricted to live
     auto pass = [&](NodeId n) { return allowed.contains(n); };
     emit(d.index->search(q.data(), k, ef, pass, FilterMode::Permissive, stats));
   }
   return out;
+}
+
+DbStats VecDB::stats() const {
+  const Impl& d = *impl_;
+  std::lock_guard<std::mutex> lock(d.mu);
+  DbStats st;
+  st.nodes = d.node_to_id.size();
+  st.live = d.live.cardinality();
+  st.tombstones = st.nodes - st.live;
+  st.tombstone_ratio =
+      st.nodes ? static_cast<double>(st.tombstones) / static_cast<double>(st.nodes) : 0.0;
+  return st;
 }
 
 // Day 13 splits `mu` into writer_mutex then shared_mutex (exclusive), taken in that order here.

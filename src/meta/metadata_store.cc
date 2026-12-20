@@ -31,6 +31,19 @@ void MetadataStore::put(NodeId id, std::span<const AttrValue> vals) {
   }
 }
 
+void MetadataStore::erase(NodeId id) {
+  for (auto& inv : inverted_) {
+    for (auto it = inv.begin(); it != inv.end();) {
+      if (it->second.contains(id)) it->second.remove(id);
+      if (it->second.isEmpty()) {
+        it = inv.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+}
+
 uint32_t MetadataStore::get(NodeId id, AttrId a) const {
   if (a >= columns_.size()) return 0;
   const auto& col = columns_[a];
