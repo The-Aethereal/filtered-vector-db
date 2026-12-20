@@ -1,4 +1,6 @@
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 #include "distance/avx2.h"
 #include "distance/distance.h"
@@ -32,8 +34,30 @@ float cosine_dist_scalar(const float* a, const float* b, size_t dim) {
       1.0 - dot / (std::sqrt(static_cast<double>(na)) * std::sqrt(static_cast<double>(nb))));
 }
 
-SimdLevel detect_simd() { return SimdLevel::Scalar; }
-// AVX2 kernels are returned on request only; the caller must know the CPU supports them (Day 11).
+SimdLevel detect_simd() {
+  // VECDB_SIMD=scalar|avx2 overrides detection (benchmarking). "avx2" on a CPU without it is
+  // ignored: running AVX2 code there would crash.
+  const char* env = std::getenv("VECDB_SIMD");
+  if (env != nullptr && std::strcmp(env, "scalar") == 0) return SimdLevel::Scalar;
+#if defined(__x86_64__)
+  if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) return SimdLevel::AVX2;
+#endif
+  return SimdLevel::Scalar;
+}
+
+const char* simd_name(SimdLevel l) {
+  switch (l) {
+    case SimdLevel::AVX2:
+      return "avx2";
+    case SimdLevel::NEON:
+      return "neon";
+    case SimdLevel::Scalar:
+      break;
+  }
+  return "scalar";
+}
+
+// AVX2 kernels are returned on request only; detect_simd() is the safe way to pick the level.
 DistFn l2_sq(SimdLevel l) { return l == SimdLevel::AVX2 ? &l2_sq_avx2 : &l2_sq_scalar; }
 DistFn neg_dot(SimdLevel l) { return l == SimdLevel::AVX2 ? &neg_dot_avx2 : &neg_dot_scalar; }
 DistFn cosine_dist(SimdLevel l) {

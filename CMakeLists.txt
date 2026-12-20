@@ -46,6 +46,7 @@ if(VECDB_BUILD_TESTS)
   add_executable(vecdb_tests
     tests/unit/test_smoke.cc
     tests/unit/test_distance.cc
+    tests/unit/test_dispatch.cc
     tests/unit/test_vecs.cc
     tests/unit/test_brute_force.cc
     tests/unit/test_interfaces.cc
