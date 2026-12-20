@@ -3,6 +3,7 @@
 // ack.
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -28,6 +29,14 @@ struct Options {
   Env* env = nullptr;  // nullptr = default PosixEnv
 };
 
+// Tombstone accounting: deleted nodes stay in the graph as routing nodes until Compact().
+struct DbStats {
+  uint64_t nodes = 0;            // every node in the graph, live or tombstone
+  uint64_t live = 0;             // nodes that can be returned
+  uint64_t tombstones = 0;       // nodes - live
+  double tombstone_ratio = 0.0;  // tombstones / nodes (0 when empty)
+};
+
 class VecDB {
  public:
   static Result<std::unique_ptr<VecDB>> Open(const Options&);  // recovers
@@ -37,8 +46,9 @@ class VecDB {
   Result<std::vector<std::pair<VecId, float>>> Search(std::span<const float> q, size_t k,
                                                       const FilterExpr&, Strategy = Strategy::Auto,
                                                       SearchStats* = nullptr);
-  Status Checkpoint();  // snapshot + WAL rotation
-  Status Compact();     // rebuild without tombstones
+  DbStats stats() const;  // additive: tombstone ratio for the compaction trigger
+  Status Checkpoint();    // snapshot + WAL rotation
+  Status Compact();       // rebuild without tombstones
   ~VecDB();
   VecDB(const VecDB&) = delete;
   VecDB& operator=(const VecDB&) = delete;
