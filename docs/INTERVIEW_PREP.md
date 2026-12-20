@@ -10,7 +10,7 @@ from the roadmap or the tooling, but check `results/` and the final README befor
 you do not remember a number, say "about" and give the order of magnitude, never invent one.
 
 Measured so far: SIFT100k, M=16, efC=200: recall@10 = **0.9958 @ ef=100, equal to hnswlib**; mean
-level-0 degree d̄0 = **19.75** (below M0 = 32 because of the heuristic); SIFT1M recall 0.952 @
+level-0 degree d̄0 = **19.75** (below M0 = 32 because of the heuristic); SIFT1M recall 0.981 @
 ef=100; perf on the i9-13900H laptop (WSL2): **`l2_sq_scalar` = 80.25 % of time** (90 % of
 instructions in callgrind); `search_layer` 18.3 %.
 
@@ -77,7 +77,7 @@ any insert were skipped or reordered.
 "clear" is `++epoch` (O(1)), with a full clear only on wraparound. A `vector<bool>` or hash set
 would cost O(n) clearing or hashing per query.
 
-**Q10. Recall 0.952 on SIFT1M vs 0.9958 on SIFT100k: why lower?**
+**Q10. Recall 0.981 on SIFT1M vs 0.9958 on SIFT100k: why lower?**
 Same ef over 10× more points means harder search (more candidates compete per hop, longer paths).
 Recall at fixed ef falls with n; you buy it back with higher ef, which costs DCs. Always compare at
 equal recall, not equal ef.
@@ -456,7 +456,7 @@ need page-based checkpointing rather than whole-graph snapshots.
 2. **"fsync returned success; are you sure?"** Hardware or virtualisation may lie, and on WSL2/VM
    disks we cannot verify. We tested logic with simulated power loss, not real power cuts.
 3. **"Recall 0.9958: recall of what?"** recall@10 vs exact brute-force ground truth, SIFT100k
-   (100k base vectors), ef=100, 1 query set; not SIFT1M (0.952) and not filtered.
+   (100k base vectors), ef=100, 1 query set; not SIFT1M (0.981) and not filtered.
 4. **"Your knee prediction is 1/d̄: is it proven?"** No. It is the random-graph percolation heuristic;
    the measured knee will differ (HNSW is clustered, pruned, directed). We compared and report the gap.
 5. **"Why not just always Pre-filter?"** Cost is |S| DCs: at 50 % of 1M that is 500k DCs per query,

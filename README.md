@@ -87,8 +87,8 @@ Measured so far (2026-12-20, laptop above, scalar distances, M=16, efC=200):
 
 | Dataset | recall@10 @ ef=100 | recall@10 @ ef=400 | Notes |
 |---|---|---|---|
-| SIFT100k | 0.9958 | 0.9999 (identical to hnswlib) | level-0 mean degree 19.75; build 41.5 s; peak RSS 118 MiB |
-| SIFT1M | 0.952 | 0.9939 | |
+| SIFT100k | 0.9958 | 0.9999 (identical to hnswlib) | level-0 mean degree 19.75; build 13.9 s (AVX2), peak RSS 117 MiB |
+| SIFT1M | 0.9810 | — (0.9958 @ ef=200) | level-0 mean degree 21.11; build 328 s (AVX2), peak RSS 1139 MiB; snapshot 627 MiB loads in 1.6 s |
 
 - Gate 0: C++ brute force equals the Python ground truth (PASS on sift100k; official SIFT1M ground truth also matches).
 - Profile (perf, SIFT100k, build + 1000 searches; [docs/profiling/day06.md](docs/profiling/day06.md)): about 80% of time in the scalar L2 distance, 18% in `search_layer`. WSL2 exposes no hardware counters, so IPC and cache misses are not measured yet.

@@ -20,7 +20,7 @@ flight, not yet integrated.
 
 ## Measured numbers
 - SIFT100k, efC=200: recall@10 0.9958 at ef=100, equal to hnswlib.
-- SIFT1M: recall@10 0.952 at ef=100; build 785 s (1274 inserts/s), peak RSS 1139 MiB.
+- SIFT1M: recall@10 0.981 at ef=100 (0.9958 at ef=200); build 785 s scalar / 328 s AVX2, peak RSS 1139 MiB.
 - Snapshot of SIFT1M: 627 MiB, saved in 2.5 s, loads in 1.62 s with peak RSS 658 MiB.
 - AVX2 kernels: 8–12x faster than scalar.
 - Profile: about 80% of time in L2 distance (perf), which motivated SIMD.

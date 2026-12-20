@@ -30,7 +30,7 @@ is still `0.1.0`.
   tests.
 - **Day 6:** `WalReader` and `ReplayWal` (segment order, no LSN gaps, torn tail allowed only in the
   newest segment). `FaultInjectionEnv` with tests. `graph_diag --no-recall`. Profiling results
-  (SIFT1M recall 0.952 at ef=100).
+  (SIFT1M recall 0.981 at ef=100; an early 0.952 log came from a stale simple-selection binary).
 - **Day 7:** `VecDB` v0 with WAL-then-apply, replay on `Open`, and poisoning after WAL failure.
   Gate 1 test.
 - **Day 8:** Four filter strategies (pre, post, strict, permissive) with a search budget.

@@ -87,7 +87,7 @@ Why it matters, with our measurements:
 
 * On **clustered** data, simple selection plateaued at recall about **0.87** no matter how large `ef` was, because near neighbours all lie inside one cluster, the M nearest are all intra-cluster, and no edge leaves. The heuristic reached **1.0**: it keeps a few long edges between clusters because a far candidate is not "closer to a kept neighbour" than to the base.
 * On **SIFT100k** (efC = 200, M = 16, M0 = 32) the heuristic build matches hnswlib: recall@10 = 0.9958 at ef = 100 (the simple-selection build had given 0.9861), mean level-0 degree d̄ = 19.75. hnswlib is used only as an external reference in a Python script (`hnswlib_ref.py`), never in the engine.
-* SIFT1M: recall@10 = 0.952 at ef = 100.
+* SIFT1M: recall@10 = 0.981 at ef = 100 (0.9958 at ef = 200).
 
 The heuristic also prunes: the average degree is well under M0 (19.75), which has a direct consequence for filtered traversal (Section 5.3).
 
