@@ -10,18 +10,27 @@ namespace vecdb {
 
 namespace {
 
-// Plain bitset, built once per query: the cheapest predicate for graph traversal.
-struct Bitset {
-  std::vector<uint64_t> w;
-  bool operator()(NodeId id) const { return (w[id >> 6] >> (id & 63)) & 1; }
-};
+// Plain bitset, built once per query: the cheapest predicate for graph traversal. Built with
+// roaring_bitmap_to_bitset, which converts whole containers (run -> fill, bitset -> memcpy). The
+// old element-by-element loop cost O(|S|): ~4 ms/query at s = 100% on SIFT1M, more than the search.
+class Bitset {
+ public:
+  explicit Bitset(const roaring::Roaring& r) : b_(roaring::api::bitset_create()) {
+    if (b_ == nullptr || !roaring::api::roaring_bitmap_to_bitset(&r.roaring, b_)) ok_ = false;
+  }
+  ~Bitset() { roaring::api::bitset_free(b_); }
+  Bitset(const Bitset&) = delete;
+  Bitset& operator=(const Bitset&) = delete;
+  bool ok() const { return ok_; }
+  bool operator()(NodeId id) const {
+    const size_t w = id >> 6;
+    return w < b_->arraysize && ((b_->array[w] >> (id & 63)) & 1);
+  }
 
-Bitset make_bitset(const roaring::Roaring& r, size_t n) {
-  Bitset b{std::vector<uint64_t>((n + 63) / 64, 0)};
-  for (uint32_t id : r)
-    if (id < n) b.w[id >> 6] |= uint64_t{1} << (id & 63);
-  return b;
-}
+ private:
+  roaring::api::bitset_t* b_;
+  bool ok_ = true;
+};
 
 std::vector<Neighbor> pre(const HnswIndex& idx, const float* q, size_t k,
                           const roaring::Roaring& passing, SearchStats* st) {
@@ -79,14 +88,15 @@ std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const fl
     const double sel = static_cast<double>(card) / static_cast<double>(idx.size());
     const auto need = static_cast<size_t>(std::ceil(alpha * static_cast<double>(k) / sel));
     const size_t ef2 = std::min<size_t>(2048, std::max(ef, need));
-    const Bitset bits = make_bitset(passing, idx.size());
     auto r = idx.search(q, ef2, ef2, [](NodeId) { return true; }, FilterMode::Strict, st);
-    for (const auto& nb : r) {
+    for (const auto& nb : r) {  // <= ef2 checks: Roaring contains, no per-query bitset
       if (out.size() == k) break;
-      if (bits(nb.id)) out.push_back(nb);
+      if (passing.contains(nb.id)) out.push_back(nb);
     }
   } else {
-    const Bitset bits = make_bitset(passing, idx.size());
+    const Bitset bitset(passing);
+    if (!bitset.ok()) return pre(idx, q, k, passing, st);  // allocation failure: stay correct
+    auto bits = [&bitset](NodeId id) { return bitset(id); };
     if (s == Strategy::TraverseStrict) {
       out = idx.search(q, k, ef, bits, FilterMode::Strict, st);
     } else {

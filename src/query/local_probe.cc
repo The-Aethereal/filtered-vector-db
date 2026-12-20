@@ -15,7 +15,11 @@ LocalProbe probe_local_from(const HnswIndex& idx, NodeId entry, const roaring::R
   std::vector<NodeId> seen{entry};  // small (<= 1 + M0 + M0^2): sorted vector beats a hash set
   r.checked = 1;
   r.passing = passing.contains(entry) ? 1 : 0;
+  // At most kMaxChecks bit tests: enough for a selectivity estimate, and it keeps the probe a few
+  // microseconds (the full 1 + M0 + M0^2 neighbourhood cost ~50 us/query on SIFT1M).
+  constexpr uint32_t kMaxChecks = 256;
   auto visit = [&](NodeId x, uint32_t& cnt, uint32_t& pass_cnt) {
+    if (r.checked >= kMaxChecks) return;
     auto it = std::lower_bound(seen.begin(), seen.end(), x);
     if (it != seen.end() && *it == x) return;
     seen.insert(it, x);
@@ -29,8 +33,10 @@ LocalProbe probe_local_from(const HnswIndex& idx, NodeId entry, const roaring::R
   const std::span<const NodeId> n1 = idx.neighbors(entry, 0);
   for (NodeId a : n1) visit(a, r.hop1, r.hop1_passing);
   if (hops >= 2)
-    for (NodeId a : n1)
+    for (NodeId a : n1) {
+      if (r.checked >= kMaxChecks) break;
       for (NodeId b : idx.neighbors(a, 0)) visit(b, r.hop2, r.hop2_passing);
+    }
   r.local_s = static_cast<double>(r.passing) / static_cast<double>(r.checked);
   return r;
 }
