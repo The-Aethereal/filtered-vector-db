@@ -1,15 +1,18 @@
 // VecDB v0 (Day 7): WAL-then-apply, replay on Open, poison on I/O failure.
-// Concurrency: one std::mutex serializes Insert, Remove and Search (Day 13 adds the shared_mutex).
-// Search honours Strategy via search_filtered (Auto = planner, Day 14)
-// (Day 8 adds the real strategies). Checkpoint (Day 9): snapshot + WAL rotation + retention; Open
-// recovers from the newest valid snapshot and replays the WAL after it. Compact is NotImplemented.
+// Concurrency (Day 13): writer_mutex serializes Insert/Remove/Checkpoint; shared_mutex guards the
+// in-memory state (Search shared, apply/snapshot exclusive). Lock order: writer_mutex ->
+// shared_mutex. Search honours Strategy via search_filtered (Auto = planner, Day 14).
+// Checkpoint (Day 9): snapshot + WAL rotation + retention; Open recovers from the newest valid
+// snapshot and replays the WAL after it. Compact is NotImplemented.
 #include "vecdb/db.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <mutex>
+#include <shared_mutex>
 #include <system_error>
 #include <unordered_map>
 
@@ -63,8 +66,23 @@ struct VecDB::Impl {
   roaring::Roaring live;                         // live NodeIds
   uint64_t last_lsn = 0;
   uint64_t wal_first_lsn = 1;  // first_lsn of the open WAL segment
-  Status poison;               // ok until the first WAL failure
-  mutable std::mutex mu;
+  // Poison state: `poisoned` is the fast flag, `poison` (guarded by poison_mu) holds the cause.
+  std::atomic<bool> poisoned{false};
+  mutable std::mutex poison_mu;
+  Status poison;                  // ok until the first WAL failure
+  std::mutex writer_mutex;        // serializes Insert/Remove/Checkpoint; taken BEFORE state_mutex
+  std::shared_mutex state_mutex;  // guards index/meta/maps/live; Search shared, apply exclusive
+
+  void SetPoison(const Status& s) {
+    std::lock_guard<std::mutex> l(poison_mu);
+    if (poison.ok()) poison = s;
+    poisoned.store(true, std::memory_order_release);
+  }
+  Status GetPoison() const {
+    if (!poisoned.load(std::memory_order_acquire)) return Status::OK();
+    std::lock_guard<std::mutex> l(poison_mu);
+    return poison;
+  }
 
   // Shared by Insert and WAL replay: the in-memory effect of an Insert record.
   Status ApplyInsert(VecId id, const float* vec, std::span<const AttrValue> attrs) {
@@ -273,7 +291,7 @@ struct VecDB::Impl {
     if (!s.ok()) {
       // An I/O failure poisons the writer and the DB; a rejected record (a bug: Validate ran
       // first) does not.
-      if (wal->poisoned()) poison = s;
+      if (wal->poisoned()) SetPoison(s);
       return s;
     }
     last_lsn = rec.lsn;
@@ -324,8 +342,8 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
 
 Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrValue> attrs) {
   Impl& d = *impl_;
-  std::lock_guard<std::mutex> lock(d.mu);
-  if (!d.poison.ok()) return d.poison;
+  std::lock_guard<std::mutex> wl(d.writer_mutex);
+  if (Status p = d.GetPoison(); !p.ok()) return p;
   if (Status s = d.Validate(vec, attrs); !s.ok()) return s;
   if (d.id_to_node.count(id)) return Status::AlreadyExists("id already live");
 
@@ -335,10 +353,12 @@ Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrV
   rec.id = id;
   rec.vec.assign(vec.begin(), vec.end());
   rec.attrs.assign(attrs.begin(), attrs.end());
+  // WAL append + sync with no state lock held: readers are never stalled by an fsync.
   if (Status s = d.Log(rec); !s.ok()) return s;
   // The record is in the WAL: a failure to apply it is fatal for this process (reopen replays it).
+  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
   if (Status s = d.ApplyInsert(id, vec.data(), attrs); !s.ok()) {
-    d.poison = s;
+    d.SetPoison(s);
     return s;
   }
   return Status::OK();
@@ -346,8 +366,8 @@ Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrV
 
 Status VecDB::Remove(VecId id) {
   Impl& d = *impl_;
-  std::lock_guard<std::mutex> lock(d.mu);
-  if (!d.poison.ok()) return d.poison;
+  std::lock_guard<std::mutex> wl(d.writer_mutex);
+  if (Status p = d.GetPoison(); !p.ok()) return p;
   if (!d.id_to_node.count(id)) return Status::NotFound("id not live");
 
   WalRecord rec;
@@ -355,8 +375,9 @@ Status VecDB::Remove(VecId id) {
   rec.lsn = d.last_lsn + 1;
   rec.id = id;
   if (Status s = d.Log(rec); !s.ok()) return s;
+  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
   if (Status s = d.ApplyRemove(id); !s.ok()) {
-    d.poison = s;
+    d.SetPoison(s);
     return s;
   }
   return Status::OK();
@@ -366,8 +387,8 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
                                                            const FilterExpr& filter,
                                                            Strategy strategy, SearchStats* stats) {
   Impl& d = *impl_;
-  std::lock_guard<std::mutex> lock(d.mu);
-  if (!d.poison.ok()) return d.poison;
+  std::shared_lock<std::shared_mutex> lock(d.state_mutex);
+  if (Status p = d.GetPoison(); !p.ok()) return p;
   if (q.size() != d.opts.dim) return Status::InvalidArgument("query size != dim");
 
   std::vector<std::pair<VecId, float>> out;
@@ -389,7 +410,7 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
 
 DbStats VecDB::stats() const {
   const Impl& d = *impl_;
-  std::lock_guard<std::mutex> lock(d.mu);
+  std::shared_lock<std::shared_mutex> lock(d.state_mutex);
   DbStats st;
   st.nodes = d.node_to_id.size();
   st.live = d.live.cardinality();
@@ -399,16 +420,17 @@ DbStats VecDB::stats() const {
   return st;
 }
 
-// Day 13 splits `mu` into writer_mutex then shared_mutex (exclusive), taken in that order here.
+// Lock order: writer_mutex, then state_mutex exclusive, held for the whole operation.
 Status VecDB::Checkpoint() {
   Impl& d = *impl_;
-  std::lock_guard<std::mutex> lock(d.mu);
-  if (!d.poison.ok()) return d.poison;
+  std::lock_guard<std::mutex> wl(d.writer_mutex);
+  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
+  if (Status p = d.GetPoison(); !p.ok()) return p;
 
   // (1) Every record the snapshot covers must be in a WAL file first (matters under EveryN/None).
   //     A failed fsync is never retried: the DB is poisoned.
   if (Status s = d.wal->Sync(); !s.ok()) {
-    d.poison = s;
+    d.SetPoison(s);
     return s;
   }
   // (2) Snapshot. A failure here leaves the WAL untouched and still valid: the DB stays usable.
@@ -419,8 +441,8 @@ Status VecDB::Checkpoint() {
     auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
                                d.opts.dim, d.last_lsn + 1, d.opts.sync);
     if (is_error(w)) {
-      d.poison = std::get<Status>(w);
-      return d.poison;
+      d.SetPoison(std::get<Status>(w));
+      return d.GetPoison();
     }
     d.wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
     d.wal_first_lsn = d.last_lsn + 1;
