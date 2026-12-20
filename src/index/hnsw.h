@@ -57,11 +57,7 @@ class HnswIndex {
   void save(SectionWriter&) const;
   static Result<std::unique_ptr<HnswIndex>> load(SectionReader&);
 
- private:
-  uint32_t dim_;
-  HnswParams p_;
-  DistFn dist_;
-  size_t capacity_;
+  // private members arrive with the Day 3 implementation
 };
 
 // ---- stub (Day 3 replaces this) ----

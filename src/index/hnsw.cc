@@ -5,8 +5,7 @@ namespace vecdb {
 
 int hnsw_level(uint64_t, NodeId, uint32_t) { return 0; }
 
-HnswIndex::HnswIndex(uint32_t dim, HnswParams p, DistFn dist, size_t capacity)
-    : dim_(dim), p_(p), dist_(dist), capacity_(capacity) {}
+HnswIndex::HnswIndex(uint32_t, HnswParams, DistFn, size_t) {}
 HnswIndex::~HnswIndex() = default;
 NodeId HnswIndex::insert(const float*) { return 0; }
 const float* HnswIndex::vector(NodeId) const { return nullptr; }
