@@ -23,6 +23,8 @@ add_library(vecdb_core
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
   src/storage/storage_stubs.cc
+  src/storage/posix_env.cc
+  src/storage/recording_env.cc
   src/db/db.cc
 )
 target_include_directories(vecdb_core
@@ -41,6 +43,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_interfaces.cc
     tests/unit/test_hnsw.cc
     tests/unit/test_metadata.cc
+    tests/unit/test_env.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
@@ -57,6 +60,11 @@ target_compile_definitions(bench_filtered PRIVATE
   VECDB_BUILD_INFO="${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_BUILD_TYPE} ${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
 vecdb_set_warnings(bench_filtered)
 vecdb_set_sanitizers(bench_filtered)
+
+add_executable(graph_diag tools/graph_diag.cc)
+target_link_libraries(graph_diag PRIVATE vecdb_core)
+vecdb_set_warnings(graph_diag)
+vecdb_set_sanitizers(graph_diag)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)

@@ -1,0 +1,80 @@
+# WAL format, v1 (Day 4 · B spec — **pending A's review**)
+
+Source of truth for `src/storage/wal_writer.cc` (Day 5, B) and `wal_reader.cc` (Day 6, A).
+Summarises and pins down ARCHITECTURE.md "WAL on-disk format" + "Reader rule". Changing anything
+here is an on-disk format change: A + B approve, bump `version`.
+
+## 1. Files
+- One segment per checkpoint interval, named `wal-<first_lsn, 20 digits zero-padded>.log`
+  (e.g. `wal-00000000000000000001.log`). Lexical order = LSN order.
+- LSNs start at 1, increase by exactly 1 per record, and continue without gaps across segments.
+  An LSN is never reused, not even after a torn tail is truncated.
+- New segment (including the first WAL of a new DB): write the header → `Sync` → `SyncDir` → only
+  then may a record in it be acked.
+
+## 2. Encoding
+All integers little-endian, written field by field (never `memcpy` a struct). Floats are IEEE-754
+binary32, little-endian, raw bits. **CRC32C** = Castagnoli (reflected poly `0x82F63B78`, init
+`0xFFFFFFFF`, final xor `0xFFFFFFFF`); check value: `crc32c("123456789") = 0xE3069283`.
+
+## 3. File header (28 bytes)
+| Off | Field | Type | Notes |
+|---|---|---|---|
+| 0 | magic | 8 B | ASCII `VDBWAL01` |
+| 8 | version | u32 | `1` |
+| 12 | dim | u32 | must equal `Options::dim`, else refuse to open |
+| 16 | first_lsn | u64 | LSN of the first record in this segment (≥ 1) |
+| 24 | header_crc | u32 | CRC32C of bytes 0..23 |
+
+## 4. Record = 9-byte header + payload
+| Off | Field | Type | Notes |
+|---|---|---|---|
+| 0 | payload_len | u32 | bytes after this 9-byte header |
+| 4 | crc | u32 | CRC32C over `payload_len` (4 B) ‖ `type` (1 B) ‖ payload — i.e. everything except itself |
+| 8 | type | u8 | 1 = Insert, 2 = Delete; anything else is a bad record |
+
+**Insert payload** (`payload_len = 18 + 4·dim + 6·n_attrs`):
+`lsn u64 · id u64 (VecId) · vector dim×f32 · n_attrs u16 · n_attrs × (attr_id u16, value u32)`.
+Attrs are sorted by `attr_id`, no duplicates, `n_attrs ≤ max_attrs` (schema attribute count).
+
+**Delete payload** (`payload_len = 16`): `lsn u64 · id u64`.
+
+`MAX_RECORD_BYTES = 8 + 8 + 4·dim + 2 + 6·max_attrs` (the largest legal payload).
+
+A record is **good** iff: the whole payload is present, the CRC matches, the type is known,
+`payload_len` equals the exact size for that type and `n_attrs`, attrs are sorted/unique/≤ max,
+and `lsn == previous_lsn + 1` (the first record of a segment has `lsn == first_lsn`).
+
+## 5. Reader rule (apply in this order at each record offset)
+1. Fewer than 9 bytes left → **torn tail**.
+2. `payload_len > MAX_RECORD_BYTES` → **corruption**, unless fewer than `9 + MAX_RECORD_BYTES`
+   bytes remain from this header to EOF (then → step 3). Stops one flipped length bit from turning
+   995 good records into a "torn tail".
+3. Short payload or bad record (§4) → **torn tail** only if it is the last thing in the file: the
+   record reaches EOF, or every byte after it is zero (file extended but not written).
+4. Bad record with any non-zero byte after it → **corruption**: refuse to open, report the offset.
+   Never skip or drop a record in the middle.
+
+Before accepting a torn tail (1–3): scan the remaining bytes (at most ~one record) for any offset
+that parses as a good record with an LSN above the last good one → if found, **corruption**.
+
+A torn tail is allowed **only in the newest segment**; any bad ending in an older segment is
+corruption. Accepted torn tail → truncate the file to `valid_bytes` (end of the last good record)
+before appending again. Header: the newest segment with < 28 bytes, or a bad header that is all
+zero, means nothing in it was acked → treat as empty (`valid_bytes = 0`, rewrite header). A bad
+header anywhere else, wrong magic/version, or `dim` mismatch → refuse to open.
+
+`TailState`: `Clean` (ends exactly after a good record), `TornTail`, `Corruption`.
+
+## 6. Durability by SyncPolicy
+`EveryRecord`: ack ⇒ durable. `EveryN` / `None`: ack ⇒ applied, maybe not durable (≤ N−1 acked
+records may vanish on power loss, never on `kill -9`). Any `Append`/`Sync` error poisons the DB
+until reopen; a failed fsync is never retried (fsyncgate).
+
+## 7. Worked example (dim = 128)
+Header, first_lsn = 1:
+`56 44 42 57 41 4c 30 31 | 01 00 00 00 | 80 00 00 00 | 01 00 00 00 00 00 00 00 | 43 1f 40 23`
+(header_crc = 0x23401F43).
+Delete record, lsn = 7, id = 42 (25 bytes; crc = 0xA98B51EA):
+`10 00 00 00 | ea 51 8b a9 | 02 | 07 00 00 00 00 00 00 00 | 2a 00 00 00 00 00 00 00`
+The Day 5 unit tests must reproduce these bytes exactly.
