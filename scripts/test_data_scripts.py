@@ -44,6 +44,13 @@ def main():
         out = run("ground_truth.py", "--dataset", ds, "--data-dir", tmp, "--queries", str(NQ),
                   "--chunk", "16")
         print(out.strip().splitlines()[-1])
+        # resumability: a second run must skip everything and leave the files untouched
+        gtf = f"{tmp}/derived/custom{N}/gt/anti_s100.ivecs"
+        m0 = os.path.getmtime(gtf)
+        assert "skipping" in run("kmeans.py", "--dataset", ds, "--data-dir", tmp, "--k", str(KMEANS_K))
+        assert "15 of 15 (regime,t) already done" in run(
+            "ground_truth.py", "--dataset", ds, "--data-dir", tmp, "--queries", str(NQ))
+        assert os.path.getmtime(gtf) == m0
 
         der = f"{tmp}/derived/custom{N}"
         attrs = read_ivecs(f"{der}/attrs.ivecs")
