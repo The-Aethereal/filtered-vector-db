@@ -4,6 +4,7 @@
 
 #include "distance/avx2.h"
 #include "distance/distance.h"
+#include "distance/neon.h"
 
 namespace vecdb {
 
@@ -41,6 +42,8 @@ SimdLevel detect_simd() {
   if (env != nullptr && std::strcmp(env, "scalar") == 0) return SimdLevel::Scalar;
 #if defined(__x86_64__)
   if (__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma")) return SimdLevel::AVX2;
+#elif defined(__aarch64__)
+  return SimdLevel::NEON;  // part of the aarch64 baseline
 #endif
   return SimdLevel::Scalar;
 }
@@ -58,10 +61,20 @@ const char* simd_name(SimdLevel l) {
 }
 
 // AVX2 kernels are returned on request only; detect_simd() is the safe way to pick the level.
-DistFn l2_sq(SimdLevel l) { return l == SimdLevel::AVX2 ? &l2_sq_avx2 : &l2_sq_scalar; }
-DistFn neg_dot(SimdLevel l) { return l == SimdLevel::AVX2 ? &neg_dot_avx2 : &neg_dot_scalar; }
+DistFn l2_sq(SimdLevel l) {
+  if (l == SimdLevel::AVX2) return &l2_sq_avx2;
+  if (l == SimdLevel::NEON) return &l2_sq_neon;
+  return &l2_sq_scalar;
+}
+DistFn neg_dot(SimdLevel l) {
+  if (l == SimdLevel::AVX2) return &neg_dot_avx2;
+  if (l == SimdLevel::NEON) return &neg_dot_neon;
+  return &neg_dot_scalar;
+}
 DistFn cosine_dist(SimdLevel l) {
-  return l == SimdLevel::AVX2 ? &cosine_dist_avx2 : &cosine_dist_scalar;
+  if (l == SimdLevel::AVX2) return &cosine_dist_avx2;
+  if (l == SimdLevel::NEON) return &cosine_dist_neon;
+  return &cosine_dist_scalar;
 }
 
 DistFn dist_for(Metric m, SimdLevel lvl) {

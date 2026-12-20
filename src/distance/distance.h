@@ -10,7 +10,7 @@ using DistFn = float (*)(const float* a, const float* b, size_t dim);
 enum class Metric { L2, InnerProduct, Cosine };
 enum class SimdLevel { Scalar, AVX2, NEON };
 
-// Best level this CPU supports (AVX2 needs avx2+fma on x86-64; else Scalar). The env var
+// Best level this CPU supports (AVX2 needs avx2+fma on x86-64; NEON on aarch64; else Scalar). The env var
 // VECDB_SIMD=scalar forces Scalar. Read on every call.
 SimdLevel detect_simd();
 const char* simd_name(SimdLevel);    // "scalar" | "avx2" | "neon"

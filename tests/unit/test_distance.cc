@@ -1,4 +1,4 @@
-// Accuracy of the scalar and AVX2 distance kernels against a double-precision reference.
+// Accuracy of the scalar, AVX2 and NEON distance kernels against a double-precision reference.
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -19,6 +19,14 @@ const size_t kDims[] = {1, 7, 8, 15, 16, 31, 32, 33, 127, 128, 129, 960};
 bool have_avx2() {
 #if defined(__x86_64__)
   return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#else
+  return false;
+#endif
+}
+
+bool have_neon() {
+#if defined(__aarch64__)
+  return true;
 #else
   return false;
 #endif
@@ -108,9 +116,28 @@ TEST(Distance, Avx2HandlesAllTailsAndSignedDot) {
   }
 }
 
+TEST(Distance, NeonAccuracy) {
+  if (!have_neon()) GTEST_SKIP() << "not aarch64";
+  check_level(SimdLevel::NEON, "neon");
+}
+
+TEST(Distance, NeonHandlesAllTailsAndSignedDot) {
+  if (!have_neon()) GTEST_SKIP() << "not aarch64";
+  for (size_t dim = 1; dim <= 70; ++dim) {
+    std::vector<float> a(dim), b(dim);
+    for (size_t i = 0; i < dim; ++i) {
+      a[i] = float(int(i % 7) - 3);
+      b[i] = float(int(i % 5) - 2);
+    }
+    EXPECT_EQ(vecdb::l2_sq(SimdLevel::NEON)(a.data(), b.data(), dim), ref_l2(a, b)) << dim;
+    EXPECT_EQ(vecdb::neg_dot(SimdLevel::NEON)(a.data(), b.data(), dim), -ref_dot(a, b)) << dim;
+  }
+}
+
 TEST(Distance, CosineZeroVectorIsOne) {
-  for (SimdLevel level : {SimdLevel::Scalar, SimdLevel::AVX2}) {
+  for (SimdLevel level : {SimdLevel::Scalar, SimdLevel::AVX2, SimdLevel::NEON}) {
     if (level == SimdLevel::AVX2 && !have_avx2()) continue;
+    if (level == SimdLevel::NEON && !have_neon()) continue;
     for (size_t dim : kDims) {
       std::vector<float> z(dim, 0.f), v(dim, 1.5f);
       DistFn f = vecdb::cosine_dist(level);
