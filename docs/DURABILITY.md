@@ -124,9 +124,10 @@ while reading does not rename.
   repaired).
 * **Network file systems (NFS, SMB, sshfs)**: close-to-open semantics, `fsync`/`rename` atomicity and
   directory-sync behaviour differ. Unsupported.
-* **macOS without `F_FULLFSYNC`**: plain `fsync` there flushes to the drive, not through its cache.
-  If `FileEnv` does not use `F_FULLFSYNC`, "durable" on macOS means "handed to the drive". WSL2 and
-  Linux ext4 are the tested targets, and even there nothing was tested with a real power cut.
+* **macOS without `F_FULLFSYNC`**: plain `fsync` there reaches the drive, not through its cache.
+  `src/storage/posix_env.cc` issues `F_FULLFSYNC` first on Apple platforms, but that path has never
+  been tested on a Mac with a power cut, and drives may still ignore it. WSL2 / Linux ext4 are the
+  tested targets, and even there nothing was tested with a real power cut.
 * Multi-process access to one directory (no lock file guarantee beyond a single `VecDB`).
 * Durability of un-checkpointed bulk builds, and of `EveryN`/`None` acks under power loss (section 1).
 * Anything about `Compact` (not implemented).
