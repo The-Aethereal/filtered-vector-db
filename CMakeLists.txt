@@ -87,7 +87,7 @@ vecdb_set_sanitizers(gate1)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
-  foreach(bm bm_smoke bm_bitmap)
+  foreach(bm bm_smoke bm_bitmap bm_hnsw bm_wal)
     add_executable(${bm} bench/micro/${bm}.cc)
     target_link_libraries(${bm} PRIVATE vecdb_core benchmark::benchmark_main)
     vecdb_set_warnings(${bm})
