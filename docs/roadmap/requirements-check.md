@@ -3,7 +3,7 @@
 Status at commit `0b93385` (Day 9 done). Legend: [x] done, [~] partial, [ ] not started. "Day" is the roadmap day that
 delivers it (days from `docs/roadmap/day-NN.md`; Day 18 A/B and Day 19 cover the write-ups). Checked by `ls` / grep.
 
-## README (13 sections of the README structure list; no `README.md` exists yet)
+## README (11 sections of the README structure list; no `README.md` exists yet)
 
 - [ ] 1. Title, one-sentence pitch, demo-video link (Day 18 A; video Day 19)
 - [ ] 2. Headline chart at the top plus a three-sentence reading (Day 16 data, Day 18 A)
@@ -20,7 +20,7 @@ delivers it (days from `docs/roadmap/day-NN.md`; Day 18 A/B and Day 19 cover the
 ## Requirements and constraints
 
 - [~] FR1–FR10 traceability table (`docs/FR_TABLE.md` written; copy into README on Day 18)
-- [x] Engine uses no FAISS/hnswlib/Annoy/Milvus/ChromaDB/Pinecone (hnswlib only in `scripts/hnswlib_ref.py`; verified by grep of `src/` `include/`: none **(re-grep at freeze)**)
+- [x] Engine uses no FAISS/hnswlib/Annoy/Milvus/ChromaDB/Pinecone (hnswlib only in `scripts/hnswlib_ref.py`; verified by grep of `src/` `include/`: only a code comment mentioning hnswlib in hnsw.cc **(re-grep at freeze)**)
 - [~] Tests named in the FR table: `test_distance.cc` missing (Day 10 A); CLI tests missing (Day 12)
 
 ## DESIGN.md (top level, absent; Day 18 A)
