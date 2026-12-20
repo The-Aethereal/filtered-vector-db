@@ -35,7 +35,7 @@ Branches that were still being written at snapshot time are marked PENDING; thei
 | t17, t18, t19, t20, t21, t25, t30, t32, t34, t35, t36, t37 | none yet | unknown; re-check |
 | t22 | src/index/hnsw.cc, src/meta/metadata_store.cc | index/metadata perf or correctness tweak (touches the same files as t03 and t04) |
 | t26 | scripts/dev_sweep_sift1m.sh, scripts/param_sweep.sh | param sweep scripts |
-| t27 | CMakeLists.txt, src/db/db.cc, src/distance/distance.h, src/distance/scalar.cc, tools/bench_filtered.cc, tools/graph_diag.cc, new docs/adr/0005-metrics-and-cosine-storage.md, tests/unit/test_metrics.cc | metrics (cosine/IP) + cosine storage |
+| t27 | CMakeLists.txt, src/db/db.cc, src/distance/distance.h, src/distance/scalar.cc, tools/bench_filtered.cc, tools/graph_diag.cc, new docs/adr/0012-metrics-and-cosine-storage.md (renumbered from 0005), tests/unit/test_metrics.cc | metrics (cosine/IP) + cosine storage |
 | t28 | scripts/{ground_truth,hnswlib_ref,kmeans,vecs}.py, tools/{bench_filtered,gate1,graph_diag}.cc, new scripts/fetch_gist.sh | new dataset support (gist) |
 | t33 | src/distance/distance.h, src/distance/scalar.cc, tools/bench_filtered.cc, tools/graph_diag.cc | distance change (looks like a second metrics/SIMD variant overlapping t27) |
 | t38 | this doc | integration plan |

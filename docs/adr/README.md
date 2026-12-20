@@ -15,5 +15,6 @@ Short records of decisions that are costly to change. Each has Decision, Why, Co
 | 0009 | VecDB pimpl + one mutex (shared_mutex planned) | accepted |
 | 0010 | AVX2 via target attributes | accepted (not yet implemented) |
 | 0011 | hnswlib only as a referee script | accepted |
+| 0012 | Metrics: cosine stores raw vectors and uses a cosine kernel | accepted (A to confirm) |
 
 To add one: copy the newest file, take the next number, add a row here.

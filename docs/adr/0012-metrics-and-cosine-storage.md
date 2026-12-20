@@ -1,4 +1,4 @@
-# 0005 — Metrics: cosine stores raw vectors and uses a cosine kernel
+# 0012 — Metrics: cosine stores raw vectors and uses a cosine kernel
 
 Date: 2026-12-20 · Status: accepted (A to confirm in review)
 
