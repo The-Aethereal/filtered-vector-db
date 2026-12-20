@@ -1,6 +1,10 @@
 // Env decorator that simulates power loss and injects I/O faults, for durability tests.
 // "Append-only model": per file it tracks only the current and the fsynced length; per directory
 // it tracks creates, renames and removes whose parent directory has not been SyncDir'ed yet.
+// Truncation model: Truncate() and NewWritableFile() on an existing file (O_TRUNC) are NOT durable
+// until the file is fsynced. Env::Truncate has no fd, so the rule is: to make a truncate durable,
+// reopen the file with NewAppendableFile() and Sync() it. On SimulatePowerLoss the durable bytes
+// from before the first unsynced truncate may reappear (see TruncateLoss).
 #pragma once
 
 #include <cstdint>
@@ -16,7 +20,15 @@ namespace vecdb {
 
 class FaultInjectionEnv final : public Env {
  public:
+  // What a power loss does to a file whose truncate (or O_TRUNC reopen) was not yet synced.
+  enum class TruncateLoss {
+    kAlwaysRestore,  // the pre-truncate durable bytes always come back
+    kRandom,         // per file, deterministic from the seed: restored or truncated
+  };
+
   explicit FaultInjectionEnv(Env* base) : base_(base) {}
+
+  void set_truncate_loss(TruncateLoss m) { truncate_loss_ = m; }
 
   // Power loss: every tracked file keeps its synced bytes plus (if keep_unsynced_prefix) a random
   // contiguous prefix of its unsynced bytes (length uniform in [0, unsynced], deterministic from
@@ -49,6 +61,8 @@ class FaultInjectionEnv final : public Env {
   struct FileState {
     uint64_t len = 0;
     uint64_t synced = 0;
+    bool trunc_pending = false;  // a truncate happened that no Sync has made durable yet
+    std::string old_durable;     // durable bytes before the first such truncate
   };
   struct DirOp {
     enum Kind { kCreate, kRename, kRemove } kind;
@@ -69,6 +83,7 @@ class FaultInjectionEnv final : public Env {
   bool TakeFault(int* countdown);
 
   Env* base_;
+  TruncateLoss truncate_loss_ = TruncateLoss::kRandom;
   mutable std::mutex mu_;
   std::map<std::string, std::shared_ptr<FileState>> files_;
   std::vector<DirOp> pending_;  // oldest first

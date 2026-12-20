@@ -279,6 +279,18 @@ Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_
         out->truncated_bytes = r.file_bytes() - r.valid_bytes();
         s = env->Truncate(path, r.valid_bytes());
         if (!s.ok()) return s;
+        // A truncate is not durable until the file is fsynced. Without this, a power loss after
+        // the next segment is acked could bring the torn tail back into what is then an OLDER
+        // segment, which the reader rule calls corruption.
+        std::unique_ptr<WritableFile> f;
+        s = env->NewAppendableFile(path, &f);
+        if (s.ok()) s = f->Sync();
+        if (s.ok()) {
+          s = f->Close();
+        } else {
+          (void)f->Close();
+        }
+        if (!s.ok()) return s;
       }
     }
   }
