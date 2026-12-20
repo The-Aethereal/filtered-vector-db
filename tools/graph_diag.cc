@@ -134,6 +134,7 @@ size_t dataset_size(const std::string& d) {
   if (d == "sift10k") return 10000;
   if (d == "sift100k") return 100000;
   if (d == "sift1m") return 1000000;
+  if (d.rfind("custom:", 0) == 0) return std::stoul(d.substr(7));  // first N SIFT base vectors
   die("unknown dataset " + d);
 }
 
