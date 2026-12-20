@@ -108,6 +108,10 @@ add_executable(vecdb tools/vecdb_cli.cc)
 target_link_libraries(vecdb PRIVATE vecdb_core)
 vecdb_set_warnings(vecdb)
 vecdb_set_sanitizers(vecdb)
+add_executable(crash_harness tools/crash_harness.cc)
+target_link_libraries(crash_harness PRIVATE vecdb_core)
+vecdb_set_warnings(crash_harness)
+vecdb_set_sanitizers(crash_harness)
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
