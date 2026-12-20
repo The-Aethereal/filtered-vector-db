@@ -5,6 +5,10 @@
 //              [--no-recall]   # profiling: skip brute-force ground truth (recall prints 0), no
 //              JSON
 //   graph_diag --synthetic 10000 --dim 32       # Gaussian data, no files needed
+//   graph_diag ... --save-snapshot <dir>        # after the build: write <dir>/snap-<lsn>.bin
+//                                               # (last_lsn 0), print file size + time
+//   graph_diag --dataset sift1m --load-snapshot <file>   # no build: load, print load time and
+//                                               # peak RSS (before queries are read), then recall
 //
 // Prints: build time, level histogram, mean / min / max degree per level (compare level 0 with
 // hnswlib at the same M / efC), recall@k at each ef. Ground truth = exact brute force, in-process.
@@ -18,6 +22,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -27,6 +32,8 @@
 #include "index/brute_force.h"
 #include "index/hnsw.h"
 #include "io/vecs.h"
+#include "storage/posix_env.h"
+#include "storage/snapshot.h"
 
 using namespace vecdb;
 
@@ -38,7 +45,7 @@ namespace {
 }
 
 struct Args {
-  std::string dataset = "sift100k", data_dir = "data", out;
+  std::string dataset = "sift100k", data_dir = "data", out, save_snapshot, load_snapshot;
   size_t synthetic = 0, queries = 1000, k = 10;
   bool no_recall = false;
   uint32_t dim = 32, M = 16, efc = 100;
@@ -71,6 +78,10 @@ Args parse(int argc, char** argv) {
       a.k = std::stoul(val());
     } else if (k == "--no-recall") {
       a.no_recall = true;
+    } else if (k == "--save-snapshot") {
+      a.save_snapshot = val();
+    } else if (k == "--load-snapshot") {
+      a.load_snapshot = val();
     } else if (k == "--out") {
       a.out = val();
     } else if (k == "--ef") {
@@ -147,6 +158,7 @@ double secs_since(std::chrono::steady_clock::time_point t0) {
 
 int main(int argc, char** argv) {
   const Args a = parse(argc, argv);
+  const bool loading = !a.load_snapshot.empty();
   io::FloatVecs base, queries;
   std::string name;
   if (a.synthetic) {
@@ -156,9 +168,10 @@ int main(int argc, char** argv) {
     const size_t n = dataset_size(a.dataset);
     std::string err;
     const std::string sift = a.data_dir + "/sift/";
-    if (!io::read_fvecs(sift + "sift_base.fvecs", &base, &err, n)) die(err);
-    if (!io::read_fvecs(sift + "sift_query.fvecs", &queries, &err, a.queries)) die(err);
-    if (base.n < n) die("base file has fewer than " + std::to_string(n) + " vectors");
+    if (!loading) {  // with --load-snapshot the vectors come from the snapshot
+      if (!io::read_fvecs(sift + "sift_base.fvecs", &base, &err, n)) die(err);
+      if (base.n < n) die("base file has fewer than " + std::to_string(n) + " vectors");
+    }
     name = a.dataset;
   }
   const DistFn dist = l2_sq(detect_simd());
@@ -166,16 +179,56 @@ int main(int argc, char** argv) {
   p.M = a.M;
   p.M0 = 2 * a.M;
   p.ef_construction = a.efc;
-  std::printf("dataset=%s n=%zu dim=%u M=%u M0=%u efC=%u\n", name.c_str(), base.n, base.dim, p.M,
-              p.M0, p.ef_construction);
 
+  std::unique_ptr<HnswIndex> owned;
   auto t0 = std::chrono::steady_clock::now();
-  HnswIndex idx(base.dim, p, dist, base.n);
-  for (size_t i = 0; i < base.n; ++i) idx.insert(base.row(i));
-  const double build_s = secs_since(t0);
-  const double rss_mib = peak_rss_mib();  // data + index (+ allocator slack)
-  std::printf("build: %.2f s (%.0f inserts/s), peak RSS %.0f MiB\n", build_s,
-              static_cast<double>(base.n) / build_s, rss_mib);
+  double build_s = 0, rss_mib = 0;
+  if (loading) {
+    auto env = NewPosixEnv();
+    auto rd = SectionReader::open(env.get(), a.load_snapshot);
+    if (is_error(rd)) die(std::get<Status>(rd).ToString());
+    auto reader = std::get<SectionReader>(std::move(rd));
+    auto idx = HnswIndex::load(reader, dist);
+    if (is_error(idx)) die(std::get<Status>(idx).ToString());
+    owned = std::get<std::unique_ptr<HnswIndex>>(std::move(idx));
+    build_s = secs_since(t0);
+    rss_mib = peak_rss_mib();  // measured before anything else is read: index (+ slack) only
+    p = owned->params();
+    base.n = owned->size();
+    base.dim = owned->dim();
+    std::printf("loaded %s: %.2f s, peak RSS %.0f MiB, file %.0f MiB\n", a.load_snapshot.c_str(),
+                build_s, rss_mib, static_cast<double>(env->FileSize(a.load_snapshot)) / 1048576.0);
+    std::printf("dataset=%s n=%zu dim=%u M=%u M0=%u efC=%u\n", name.c_str(), base.n, base.dim, p.M,
+                p.M0, p.ef_construction);
+  } else {
+    std::printf("dataset=%s n=%zu dim=%u M=%u M0=%u efC=%u\n", name.c_str(), base.n, base.dim, p.M,
+                p.M0, p.ef_construction);
+    owned = std::make_unique<HnswIndex>(base.dim, p, dist, base.n);
+    for (size_t i = 0; i < base.n; ++i) owned->insert(base.row(i));
+    build_s = secs_since(t0);
+    rss_mib = peak_rss_mib();  // data + index (+ allocator slack)
+    std::printf("build: %.2f s (%.0f inserts/s), peak RSS %.0f MiB\n", build_s,
+                static_cast<double>(base.n) / build_s, rss_mib);
+  }
+  HnswIndex& idx = *owned;
+  if (!a.synthetic) {
+    std::string err;
+    if (!io::read_fvecs(a.data_dir + "/sift/sift_query.fvecs", &queries, &err, a.queries)) die(err);
+  }
+
+  if (!a.save_snapshot.empty()) {
+    auto env = NewPosixEnv();
+    SectionWriter w;
+    t0 = std::chrono::steady_clock::now();
+    idx.save(w);
+    Status s = w.commit(env.get(), a.save_snapshot, 0);
+    if (!s.ok()) die(s.ToString());
+    char fname[64];
+    std::snprintf(fname, sizeof fname, "/snap-%020d.bin", 0);
+    const std::string path = a.save_snapshot + fname;
+    std::printf("saved %s: %.0f MiB in %.2f s\n", path.c_str(),
+                static_cast<double>(env->FileSize(path)) / 1048576.0, secs_since(t0));
+  }
 
   // Level histogram and degree statistics per level.
   const int top = idx.max_level();
@@ -202,7 +255,9 @@ int main(int argc, char** argv) {
 
   // Recall@k vs exact brute force.
   const size_t nq = std::min(a.queries, queries.n);
-  BruteForce bf(base.data.data(), base.n, base.dim, dist);
+  // Ground truth runs over the index's own vectors (contiguous, same rows as the dataset), so a
+  // loaded snapshot needs no base file.
+  BruteForce bf(idx.size() ? idx.vector(0) : nullptr, idx.size(), idx.dim(), dist);
   auto all = [](NodeId) { return true; };
   t0 = std::chrono::steady_clock::now();
   std::vector<std::vector<Neighbor>> gt(nq);

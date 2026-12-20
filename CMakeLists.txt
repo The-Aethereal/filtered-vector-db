@@ -23,7 +23,7 @@ add_library(vecdb_core
   src/query/strategies.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
-  src/storage/storage_stubs.cc
+  src/storage/snapshot.cc
   src/storage/crc32c.cc
   src/storage/wal_writer.cc
   src/storage/wal_reader.cc
@@ -54,6 +54,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_wal_reader.cc
     tests/unit/test_fault_env.cc
     tests/unit/test_db.cc
+    tests/unit/test_snapshot.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)

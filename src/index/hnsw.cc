@@ -1,6 +1,6 @@
 // HNSW (Malkov & Yashunin, arXiv:1603.09320). Day 3: layout, stateless levels, search_layer.
-// Day 4: insert. Day 5: heuristic neighbour selection (Alg. 4) for connect and shrink. Filters and
-// save/load (Day 8) come later.
+// Day 4: insert. Day 5: heuristic neighbour selection (Alg. 4) for connect and shrink. Day 8:
+// save/load.
 #include "index/hnsw.h"
 
 #include <algorithm>
@@ -9,7 +9,10 @@
 #include <functional>
 #include <queue>
 
+#include "core/bytes.h"
 #include "core/rng.h"
+#include "storage/section_ids.h"
+#include "storage/snapshot.h"
 
 namespace vecdb {
 
@@ -189,10 +192,120 @@ void HnswIndex::add_backlink(NodeId nb, NodeId id, int level) {
   set_neighbors(nb, level, ids);
 }
 
-// ---- still stubs ----
-void HnswIndex::save(SectionWriter&) const {}  // Day 8
-Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader&) {
-  return Status::NotImplemented("HnswIndex::load");
+// ---- snapshot (docs/snapshot_format.md; section ids in storage/section_ids.h) ----
+// Output depends only on the index contents: every array is written as it is in memory, unused
+// neighbour slots are zero (set_neighbors zero-fills them), no padding, no timestamps.
+void HnswIndex::save(SectionWriter& w) const {
+  ByteWriter m;
+  m.u32(dim_);
+  m.u32(p_.M);
+  m.u32(p_.M0);
+  m.u32(p_.ef_construction);
+  m.u64(p_.seed);
+  m.u64(n_);
+  m.u32(entry_);
+  m.u32(static_cast<uint32_t>(max_level_));  // -1 (empty) is stored as 0xFFFFFFFF
+  w.add(kSecHnswMeta, m.view());
+  w.add(kSecHnswLevels, std::as_bytes(std::span<const uint8_t>(levels_)));
+  w.add(kSecHnswLevel0, std::as_bytes(std::span<const uint32_t>(level0_)));
+
+  std::vector<uint64_t> offsets;  // in u32 units, offsets[i+1]-offsets[i] = level(i) * (1 + M)
+  std::vector<uint32_t> flat;
+  offsets.reserve(n_ + 1);
+  offsets.push_back(0);
+  for (const auto& u : upper_) {
+    flat.insert(flat.end(), u.begin(), u.end());
+    offsets.push_back(flat.size());
+  }
+  w.add(kSecHnswUpperOffsets, std::as_bytes(std::span<const uint64_t>(offsets)));
+  w.add(kSecHnswUpper, std::as_bytes(std::span<const uint32_t>(flat)));
+  w.add(kSecHnswVectors, std::as_bytes(std::span<const float>(vecs_.data(), vecs_.size())));
+}
+
+Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader& r) {
+  return load(r, l2_sq(detect_simd()));
+}
+
+Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader& r, DistFn dist) {
+  const auto bad = [](const std::string& m) { return Status::Corruption("hnsw snapshot: " + m); };
+  for (uint32_t id : {kSecHnswMeta, kSecHnswLevels, kSecHnswLevel0, kSecHnswUpperOffsets,
+                      kSecHnswUpper, kSecHnswVectors})
+    if (!r.has(id)) return Status::NotFound("hnsw snapshot: missing section " + std::to_string(id));
+
+  std::vector<std::byte> mb(r.size(kSecHnswMeta));
+  Status s = r.read(kSecHnswMeta, mb);
+  if (!s.ok()) return s;
+  ByteReader m(mb);
+  const uint32_t dim = m.u32();
+  HnswParams p;
+  p.M = m.u32();
+  p.M0 = m.u32();
+  p.ef_construction = m.u32();
+  p.seed = m.u64();
+  const uint64_t n = m.u64();
+  const NodeId entry = m.u32();
+  const int max_level = static_cast<int32_t>(m.u32());
+  if (!m.done()) return bad("bad meta section");
+  if (dim == 0 || dim > (1u << 16) || p.M < 2 || p.M > 1024 || p.M0 < p.M || p.M0 > 4096 ||
+      n > UINT32_MAX || max_level < -1 || max_level > kMaxLevel || (n == 0) != (max_level == -1) ||
+      (n > 0 && entry >= n))
+    return bad("implausible parameters");
+
+  // Check every section size against the meta before allocating anything.
+  const uint64_t stride = 1 + uint64_t{p.M0}, ustride = 1 + uint64_t{p.M};
+  if (r.size(kSecHnswLevels) != n || r.size(kSecHnswLevel0) != n * stride * 4 ||
+      r.size(kSecHnswUpperOffsets) != (n + 1) * 8 || r.size(kSecHnswVectors) != n * dim * 4 ||
+      r.size(kSecHnswUpper) % 4 != 0)
+    return bad("section sizes do not match meta");
+
+  // Sections are read in ascending id order = file order. The vectors go straight into the
+  // aligned vecs_ storage. Spare capacity is only reserved (not touched), so Insert() right after
+  // load doesn't reallocate the big arrays.
+  const size_t cap = static_cast<size_t>(n + n / 4 + 1024);
+  auto idx = std::make_unique<HnswIndex>(dim, p, dist, cap);
+  idx->n_ = static_cast<size_t>(n);
+  idx->entry_ = entry;
+  idx->max_level_ = max_level;
+
+  idx->levels_.resize(n);
+  s = r.read(kSecHnswLevels, std::as_writable_bytes(std::span<uint8_t>(idx->levels_)));
+  if (!s.ok()) return s;
+  idx->level0_.resize(n * stride);
+  s = r.read(kSecHnswLevel0, std::as_writable_bytes(std::span<uint32_t>(idx->level0_)));
+  if (!s.ok()) return s;
+  std::vector<uint64_t> offsets(n + 1);
+  s = r.read(kSecHnswUpperOffsets, std::as_writable_bytes(std::span<uint64_t>(offsets)));
+  if (!s.ok()) return s;
+  std::vector<uint32_t> flat(r.size(kSecHnswUpper) / 4);
+  s = r.read(kSecHnswUpper, std::as_writable_bytes(std::span<uint32_t>(flat)));
+  if (!s.ok()) return s;
+  idx->vecs_.resize(n * dim);
+  s = r.read(kSecHnswVectors, std::as_writable_bytes(std::span<float>(idx->vecs_)));
+  if (!s.ok()) return s;
+
+  // Structural checks (the CRCs only prove the bytes are what was written).
+  if (offsets[0] != 0 || offsets[n] != flat.size()) return bad("bad upper offsets");
+  idx->upper_.resize(n);
+  for (uint64_t i = 0; i < n; ++i) {
+    if (idx->levels_[i] > kMaxLevel) return bad("level out of range");
+    if (offsets[i + 1] < offsets[i] || offsets[i + 1] - offsets[i] != idx->levels_[i] * ustride)
+      return bad("upper offsets do not match levels");
+    idx->upper_[i].assign(flat.begin() + static_cast<std::ptrdiff_t>(offsets[i]),
+                          flat.begin() + static_cast<std::ptrdiff_t>(offsets[i + 1]));
+  }
+  if (n > 0 && idx->levels_[entry] != max_level) return bad("entry point level != max_level");
+  const auto list_ok = [&](const uint32_t* slot, uint32_t cap_deg) {
+    if (slot[0] > cap_deg) return false;
+    for (uint32_t k = 1; k <= slot[0]; ++k)
+      if (slot[k] >= n) return false;
+    return true;
+  };
+  for (uint64_t i = 0; i < n; ++i) {
+    if (!list_ok(idx->level0_.data() + i * stride, p.M0)) return bad("bad level-0 list");
+    for (uint32_t l = 0; l < idx->levels_[i]; ++l)
+      if (!list_ok(idx->upper_[i].data() + l * ustride, p.M)) return bad("bad upper list");
+  }
+  return idx;
 }
 
 }  // namespace vecdb
