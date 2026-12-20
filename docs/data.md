@@ -7,6 +7,9 @@ little-endian 4-byte values (float32 in `.fvecs`, int32 in `.ivecs`).
 - `data/sift/sift_base.fvecs` 1M×128, `sift_query.fvecs` 10k×128, `sift_groundtruth.ivecs` 10k×100 (unfiltered, official).
 - A dataset name selects a **prefix** of the base file: `sift10k`, `sift100k`, `sift1m` = first 10k / 100k / 1M base vectors.
   Queries are always the first `Q` rows of `sift_query.fvecs` (default all 10,000). Queries are never inserted.
+- GIST (from `scripts/fetch_gist.sh`): `data/gist/gist_base.fvecs` 1M×960, `gist_query.fvecs` 1k×960,
+  `gist_groundtruth.ivecs` 1k×100. Names `gist100k`, `gist1m` = first 100k / 1M base vectors; queries are the
+  first `Q` rows of `gist_query.fvecs` (at most 1,000). Derived files go to `data/derived/gist100k/` as for SIFT.
 
 ## Derived files: `data/derived/<dataset>/`
 | File | Shape | Meaning | Written by |

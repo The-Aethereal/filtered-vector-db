@@ -107,11 +107,26 @@ Args parse(int argc, char** argv) {
   return a;
 }
 
-// "sift10k" | "sift100k" | "sift1m" | "custom:<N>" -> (N, derived dir name)
+// Raw-file family of a dataset: directory under data/, base and query files, dimension.
+struct RawFiles {
+  const char* dir;
+  const char* base;
+  const char* query;
+  const char* gt;
+  uint32_t dim;
+};
+constexpr RawFiles kSift = {"sift", "sift_base.fvecs", "sift_query.fvecs", "sift_groundtruth.ivecs",
+                            128};
+constexpr RawFiles kGist = {"gist", "gist_base.fvecs", "gist_query.fvecs", "gist_groundtruth.ivecs",
+                            960};
+
+const RawFiles& raw_files(const std::string& d) { return d.rfind("gist", 0) == 0 ? kGist : kSift; }
+
+// "sift10k" | "sift100k" | "sift1m" | "gist100k" | "gist1m" | "custom:<N>" -> (N, derived dir name)
 std::pair<size_t, std::string> dataset_size(const std::string& d) {
   if (d == "sift10k") return {10000, d};
-  if (d == "sift100k") return {100000, d};
-  if (d == "sift1m") return {1000000, d};
+  if (d == "sift100k" || d == "gist100k") return {100000, d};
+  if (d == "sift1m" || d == "gist1m") return {1000000, d};
   if (d.rfind("custom:", 0) == 0) return {std::stoul(d.substr(7)), "custom" + d.substr(7)};
   die("unknown dataset " + d);
 }
@@ -257,18 +272,21 @@ int main(int argc, char** argv) {
   Args a = parse(argc, argv);
   auto [n, dname] = dataset_size(a.dataset);
   Data d;
-  const std::string sift = a.data_dir + "/sift/";
+  const RawFiles& rf = raw_files(a.dataset);
+  const std::string sift = a.data_dir + "/" + rf.dir + "/";
   d.derived = a.data_dir + "/derived/" + dname + "/";
-  load(sift + "sift_base.fvecs", &d.base, n);
-  load(sift + "sift_query.fvecs", &d.queries, a.queries);
+  load(sift + rf.base, &d.base, n);
+  load(sift + rf.query, &d.queries, a.queries);
+  if (d.base.dim != rf.dim)
+    die("base file dim " + std::to_string(d.base.dim) + " != expected " + std::to_string(rf.dim));
   if (d.base.n < n) die("base file has fewer than " + std::to_string(n) + " vectors");
 
   std::vector<Point> pts;
   if (a.regime == "official" && !a.gate0) {
     if (n != 1000000)
-      die("--regime official needs --dataset sift1m (official GT is for the full 1M)");
+      die("--regime official needs --dataset sift1m or gist1m (official GT is for the full 1M)");
     io::IntVecs gt;
-    load(sift + "sift_groundtruth.ivecs", &gt, a.queries);
+    load(sift + rf.gt, &gt, a.queries);
     io::FloatVecs gd;  // exact distances of the official top-k, computed here
     gd.dim = static_cast<uint32_t>(a.k);
     gd.n = gt.n;

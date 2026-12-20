@@ -144,9 +144,22 @@ Args parse(int argc, char** argv) {
 
 size_t dataset_size(const std::string& d) {
   if (d == "sift10k") return 10000;
-  if (d == "sift100k") return 100000;
-  if (d == "sift1m") return 1000000;
+  if (d == "sift100k" || d == "gist100k") return 100000;
+  if (d == "sift1m" || d == "gist1m") return 1000000;
   die("unknown dataset " + d);
+}
+
+// Raw files of a dataset: directory under data/, base and query file names, dimension.
+struct RawFiles {
+  const char* dir;
+  const char* base;
+  const char* query;
+  uint32_t dim;
+};
+const RawFiles& raw_files(const std::string& d) {
+  static constexpr RawFiles kSift = {"sift", "sift_base.fvecs", "sift_query.fvecs", 128};
+  static constexpr RawFiles kGist = {"gist", "gist_base.fvecs", "gist_query.fvecs", 960};
+  return d.rfind("gist", 0) == 0 ? kGist : kSift;
 }
 
 // One Gaussian blob (deterministic): base rows first, then query rows.
@@ -335,9 +348,10 @@ int main(int argc, char** argv) {
   } else {
     const size_t n = dataset_size(a.dataset);
     std::string err;
-    const std::string sift = a.data_dir + "/sift/";
+    const RawFiles& rf = raw_files(a.dataset);
+    const std::string sift = a.data_dir + "/" + rf.dir + "/";
     if (!loading) {  // with --load-snapshot the vectors come from the snapshot
-      if (!io::read_fvecs(sift + "sift_base.fvecs", &base, &err, n)) die(err);
+      if (!io::read_fvecs(sift + rf.base, &base, &err, n)) die(err);
       if (base.n < n) die("base file has fewer than " + std::to_string(n) + " vectors");
     }
     name = a.dataset;
@@ -381,7 +395,10 @@ int main(int argc, char** argv) {
   HnswIndex& idx = *owned;
   if (!a.synthetic) {
     std::string err;
-    if (!io::read_fvecs(a.data_dir + "/sift/sift_query.fvecs", &queries, &err, a.queries)) die(err);
+    if (!io::read_fvecs(
+            a.data_dir + "/" + raw_files(a.dataset).dir + "/" + raw_files(a.dataset).query,
+            &queries, &err, a.queries))
+      die(err);
   }
 
   if (!a.save_snapshot.empty()) {
