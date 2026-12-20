@@ -80,6 +80,7 @@ class HnswIndex {
 
  private:
   void add_backlink(NodeId nb, NodeId id, int level);  // Day 4: back-link + shrink
+  std::vector<NodeId> select_heuristic(std::span<const Neighbor> cand, size_t m) const;  // Alg. 4
   const uint32_t* list0(NodeId id) const { return level0_.data() + size_t{id} * (1 + p_.M0); }
   uint32_t* list0(NodeId id) { return level0_.data() + size_t{id} * (1 + p_.M0); }
 

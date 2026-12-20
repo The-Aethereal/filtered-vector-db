@@ -200,8 +200,7 @@ TEST(HnswInsert, BuildIsDeterministic) {
 }
 
 // Done-when proxy for CI (SIFT itself is only on B's laptop): recall@10 >= 0.95 at ef=100.
-// One Gaussian blob: simple selection reaches ~0.97 here. On well-separated clusters it plateaus
-// near 0.87 even at ef=1000 (no inter-cluster edges): that is the Day 5 heuristic's test.
+// One Gaussian blob: heuristic selection gives ~0.98 here (hnswlib-level).
 TEST(HnswInsert, RecallOnGaussianData) {
   const uint32_t dim = 32;
   const size_t n = 10000, nq = 200;
@@ -226,4 +225,57 @@ TEST(HnswInsert, RecallOnGaussianData) {
   const double recall = hit / (nq * 10.0);
   std::printf("recall@10 (n=%zu, M=16, efC=100, ef=100) = %.4f\n", n, recall);
   EXPECT_GE(recall, 0.95);
+}
+
+// ---- Day 5: heuristic selection (Alg. 4) ----
+
+// Points on a line, inserted left to right: every candidate beyond the nearest one is closer to
+// that neighbour than to the new point, so the heuristic keeps exactly the adjacent points.
+// (Simple selection would link each point to its M nearest.) M = 2: while a node has <= M
+// candidates all are kept (as in hnswlib), which only affects points 0-2.
+TEST(HnswHeuristic, LineKeepsOnlyAdjacentPoints) {
+  const int n = 60;
+  std::vector<float> pts(n);
+  HnswParams p;
+  p.M = 2;
+  p.M0 = 4;
+  HnswIndex idx(1, p, &l2_sq_scalar, n);
+  for (int i = 0; i < n; ++i) {
+    pts[static_cast<size_t>(i)] = static_cast<float>(i);
+    idx.insert(&pts[static_cast<size_t>(i)]);
+  }
+  for (int i = 3; i < n; ++i) {
+    auto nb = idx.neighbors(static_cast<NodeId>(i), 0);
+    std::vector<NodeId> got(nb.begin(), nb.end()), want;
+    if (i > 0) want.push_back(static_cast<NodeId>(i - 1));
+    if (i + 1 < n) want.push_back(static_cast<NodeId>(i + 1));
+    std::sort(got.begin(), got.end());
+    EXPECT_EQ(got, want) << "node " << i;
+  }
+}
+
+// Well-separated clusters: simple selection plateaued near 0.87 even at ef=1000 (no edges between
+// clusters). The heuristic keeps long edges, so recall is ~1.0.
+TEST(HnswHeuristic, RecallOnClusteredData) {
+  const uint32_t dim = 32;
+  const size_t n = 10000, nq = 200;
+  HnswParams p;
+  p.ef_construction = 100;
+  auto v = clustered(n + nq, dim, 50, 11);
+  std::vector<float> base(v.begin(), v.begin() + static_cast<long>(n * dim));
+  auto idx = build(base, dim, p);
+  BruteForce bf(base.data(), n, dim, &l2_sq_scalar);
+  auto all = [](NodeId) { return true; };
+  double hit = 0;
+  for (size_t q = 0; q < nq; ++q) {
+    const float* qv = v.data() + (n + q) * dim;
+    auto gt = bf.search(qv, 10, all);
+    auto r = idx->search(qv, 10, 100, all, FilterMode::Strict);
+    for (const auto& g : gt) {
+      for (const auto& x : r) hit += (x.id == g.id);
+    }
+  }
+  const double recall = hit / (nq * 10.0);
+  std::printf("clustered recall@10 (n=%zu, 50 clusters, ef=100) = %.4f\n", n, recall);
+  EXPECT_GE(recall, 0.98);
 }

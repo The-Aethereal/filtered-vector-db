@@ -1,6 +1,6 @@
 // HNSW (Malkov & Yashunin, arXiv:1603.09320). Day 3: layout, stateless levels, search_layer.
-// Day 4: insert with simple selection. Heuristic selection (Day 5), filters and save/load (Day 8)
-// come later.
+// Day 4: insert. Day 5: heuristic neighbour selection (Alg. 4) for connect and shrink. Filters and
+// save/load (Day 8) come later.
 #include "index/hnsw.h"
 
 #include <algorithm>
@@ -120,7 +120,32 @@ std::vector<Neighbor> HnswIndex::search_layer(const float* q, std::span<const Ne
   return out;
 }
 
-// Algorithm 1 with simple selection (keep the M nearest). Day 5 swaps in the heuristic (Alg. 4).
+// Algorithm 4 (as in hnswlib, without extendCandidates / keepPrunedConnections). `cand` is sorted
+// nearest-first (ties by NodeId) by distance to the base point. A candidate is kept only if it is
+// closer to the base than to every neighbour already kept ("can't already reach it through a
+// friend"); this keeps long edges between clusters. Fewer than m candidates: keep them all.
+std::vector<NodeId> HnswIndex::select_heuristic(std::span<const Neighbor> cand, size_t m) const {
+  std::vector<NodeId> out;
+  if (cand.size() <= m) {
+    for (const auto& c : cand) out.push_back(c.id);
+    return out;
+  }
+  for (const auto& c : cand) {
+    if (out.size() == m) break;
+    const float* cv = vector(c.id);
+    bool good = true;
+    for (NodeId r : out) {
+      if (dist_(cv, vector(r), dim_) < c.dist) {
+        good = false;
+        break;
+      }
+    }
+    if (good) out.push_back(c.id);
+  }
+  return out;
+}
+
+// Algorithm 1: a new node links to M neighbours (heuristic) on every level, also level 0.
 NodeId HnswIndex::insert(const float* v) {
   const NodeId id = add_node(v);
   const int lvl = level(id);
@@ -136,10 +161,7 @@ NodeId HnswIndex::insert(const float* v) {
   std::vector<NodeId> ids;
   for (int l = std::min(lvl, max_level_); l >= 0; --l) {
     auto w = search_layer(q, eps, p_.ef_construction, l);  // sorted nearest first, ties by id
-    // Simple selection: the M nearest (a new node links to M on every level, also level 0).
-    const size_t m = std::min<size_t>(w.size(), p_.M);
-    ids.clear();
-    for (size_t i = 0; i < m; ++i) ids.push_back(w[i].id);
+    ids = select_heuristic(w, p_.M);
     set_neighbors(id, l, ids);
     for (NodeId nb : ids) add_backlink(nb, id, l);
     eps = std::move(w);
@@ -148,8 +170,8 @@ NodeId HnswIndex::insert(const float* v) {
   return id;
 }
 
-// Adds `id` to nb's list at `level`; if the list is full, keeps the max_degree nearest to nb
-// (simple selection) and set_neighbors re-zeroes the freed slots.
+// Adds `id` to nb's list at `level`; if the list overflows, shrinks it with the heuristic (not
+// simple selection: a common bug) and set_neighbors re-zeroes the freed slots.
 void HnswIndex::add_backlink(NodeId nb, NodeId id, int level) {
   const auto cur = neighbors(nb, level);
   const uint32_t cap = max_degree(level);
@@ -162,8 +184,7 @@ void HnswIndex::add_backlink(NodeId nb, NodeId id, int level) {
     c.reserve(ids.size());
     for (NodeId x : ids) c.push_back({x, dist_(base, vector(x), dim_)});
     std::sort(c.begin(), c.end());
-    ids.resize(cap);
-    for (size_t i = 0; i < cap; ++i) ids[i] = c[i].id;
+    ids = select_heuristic(c, cap);
   }
   set_neighbors(nb, level, ids);
 }

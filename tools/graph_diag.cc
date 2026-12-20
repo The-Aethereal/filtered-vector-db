@@ -1,15 +1,21 @@
 // graph_diag: build an HNSW index, print graph statistics and unfiltered recall vs brute force.
 //
 //   graph_diag --dataset sift100k [--data-dir data] [--M 16] [--efc 100] [--ef 10,50,100,200]
-//              [--queries 1000] [--k 10]
+//              [--queries 1000] [--k 10] [--out results/<file>.json]
 //   graph_diag --synthetic 10000 --dim 32       # Gaussian data, no files needed
 //
 // Prints: build time, level histogram, mean / min / max degree per level (compare level 0 with
 // hnswlib at the same M / efC), recall@k at each ef. Ground truth = exact brute force, in-process.
+// Real datasets always write a results JSON (build time, peak RSS, degrees, recall per ef);
+// synthetic runs only with --out.
+#include <unistd.h>
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <fstream>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -30,7 +36,7 @@ namespace {
 }
 
 struct Args {
-  std::string dataset = "sift100k", data_dir = "data";
+  std::string dataset = "sift100k", data_dir = "data", out;
   size_t synthetic = 0, queries = 1000, k = 10;
   uint32_t dim = 32, M = 16, efc = 100;
   std::vector<size_t> efs = {10, 50, 100, 200};
@@ -60,6 +66,8 @@ Args parse(int argc, char** argv) {
       a.queries = std::stoul(val());
     } else if (k == "--k") {
       a.k = std::stoul(val());
+    } else if (k == "--out") {
+      a.out = val();
     } else if (k == "--ef") {
       a.efs.clear();
       std::stringstream ss(val());
@@ -95,6 +103,37 @@ void synthetic(size_t n, size_t nq, uint32_t dim, io::FloatVecs* base, io::Float
   for (auto& x : q->data) x = gauss();
 }
 
+std::string shell1(const char* cmd) {
+  std::string s;
+  if (FILE* p = popen(cmd, "r")) {
+    char buf[256];
+    if (fgets(buf, sizeof buf, p)) s = buf;
+    pclose(p);
+  }
+  while (!s.empty() && (s.back() == '\n' || s.back() == ' ')) s.pop_back();
+  return s;
+}
+
+// Peak resident set size of this process in MiB (VmHWM), 0 if unknown (non-Linux).
+double peak_rss_mib() {
+  std::ifstream f("/proc/self/status");
+  for (std::string line; std::getline(f, line);) {
+    if (line.rfind("VmHWM:", 0) == 0) return std::stod(line.substr(6)) / 1024.0;
+  }
+  return 0;
+}
+
+struct LevelStat {
+  size_t nodes;
+  double mean_deg;
+  size_t min_deg, max_deg;
+};
+
+struct EfPoint {
+  size_t ef;
+  double recall, qps, mean_dc;
+};
+
 double secs_since(std::chrono::steady_clock::time_point t0) {
   return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 }
@@ -129,13 +168,16 @@ int main(int argc, char** argv) {
   HnswIndex idx(base.dim, p, dist, base.n);
   for (size_t i = 0; i < base.n; ++i) idx.insert(base.row(i));
   const double build_s = secs_since(t0);
-  std::printf("build: %.2f s (%.0f inserts/s)\n", build_s, static_cast<double>(base.n) / build_s);
+  const double rss_mib = peak_rss_mib();  // data + index (+ allocator slack)
+  std::printf("build: %.2f s (%.0f inserts/s), peak RSS %.0f MiB\n", build_s,
+              static_cast<double>(base.n) / build_s, rss_mib);
 
   // Level histogram and degree statistics per level.
   const int top = idx.max_level();
   std::printf("entry_point=%u max_level=%d\n", idx.entry_point(), top);
   std::printf("%-5s %10s %9s %9s %5s %5s %7s\n", "level", "nodes", "share", "mean_deg", "min",
               "max", "cap");
+  std::vector<LevelStat> lstats;
   for (int l = 0; l <= top; ++l) {
     size_t nodes = 0, sum = 0, mn = SIZE_MAX, mx = 0;
     for (size_t i = 0; i < idx.size(); ++i) {
@@ -150,6 +192,7 @@ int main(int argc, char** argv) {
     std::printf("%-5d %10zu %9.5f %9.2f %5zu %5zu %7u\n", l, nodes,
                 static_cast<double>(nodes) / static_cast<double>(idx.size()),
                 static_cast<double>(sum) / static_cast<double>(nodes), mn, mx, idx.max_degree(l));
+    lstats.push_back({nodes, static_cast<double>(sum) / static_cast<double>(nodes), mn, mx});
   }
 
   // Recall@k vs exact brute force.
@@ -160,6 +203,7 @@ int main(int argc, char** argv) {
   std::vector<std::vector<Neighbor>> gt(nq);
   for (size_t q = 0; q < nq; ++q) gt[q] = bf.search(queries.row(q), a.k, all);
   std::printf("ground truth: %zu queries, %.2f s\n", nq, secs_since(t0));
+  std::vector<EfPoint> pts;
   for (size_t ef : a.efs) {
     double hit = 0;
     SearchStats st;
@@ -173,9 +217,56 @@ int main(int argc, char** argv) {
         for (const auto& r : res[q]) hit += (r.id == g.id);
       }
     }
-    std::printf("ef=%-5zu recall@%zu=%.4f qps=%.0f mean_dc=%.0f\n", ef, a.k,
-                hit / static_cast<double>(nq * a.k), static_cast<double>(nq) / s,
-                static_cast<double>(st.dist_comps) / static_cast<double>(nq));
+    pts.push_back({ef, hit / static_cast<double>(nq * a.k), static_cast<double>(nq) / s,
+                   static_cast<double>(st.dist_comps) / static_cast<double>(nq)});
+    std::printf("ef=%-5zu recall@%zu=%.4f qps=%.0f mean_dc=%.0f\n", ef, a.k, pts.back().recall,
+                pts.back().qps, pts.back().mean_dc);
   }
+  if (a.synthetic && a.out.empty()) return 0;
+
+  // Results JSON.
+  const std::string commit = shell1("git rev-parse --short HEAD 2>/dev/null");
+  const bool dirty = !shell1("git status --porcelain --untracked-files=no 2>/dev/null").empty();
+  char host[256] = {0};
+  gethostname(host, sizeof host - 1);
+  char date[32];
+  const std::time_t now = std::time(nullptr);
+  std::strftime(date, sizeof date, "%Y-%m-%d", std::localtime(&now));
+  std::string out = a.out;
+  if (out.empty()) {
+    out = "results/" + std::string(date) + "_" + (commit.empty() ? "nogit" : commit) + "_" + name +
+          "_hnsw_M" + std::to_string(p.M) + "_efc" + std::to_string(p.ef_construction) + ".json";
+  }
+  std::ofstream f(out);
+  if (!f) die("cannot write " + out + " (does results/ exist?)");
+  f << "{\n  \"run\": {\"tool\": \"graph_diag\", \"date\": \"" << date << "\", \"commit\": \""
+    << commit << "\", \"dirty\": " << (dirty ? "true" : "false") << ", \"host\": \"" << host
+    << "\", \"build\": \"" << VECDB_BUILD_INFO << "\", \"simd\": \"scalar\"},\n";
+  f << "  \"params\": {\"dataset\": \"" << name << "\", \"n\": " << base.n
+    << ", \"dim\": " << base.dim << ", \"M\": " << p.M << ", \"M0\": " << p.M0
+    << ", \"ef_construction\": " << p.ef_construction << ", \"queries\": " << nq
+    << ", \"k\": " << a.k << ", \"selection\": \"heuristic\"},\n";
+  char buf[256];
+  std::snprintf(buf, sizeof buf, "  \"build\": {\"seconds\": %.3f, \"peak_rss_mib\": %.1f},\n",
+                build_s, rss_mib);
+  f << buf << "  \"levels\": [\n";
+  for (size_t l = 0; l < lstats.size(); ++l) {
+    std::snprintf(buf, sizeof buf,
+                  "    {\"level\": %zu, \"nodes\": %zu, \"mean_deg\": %.4f, \"min\": %zu, "
+                  "\"max\": %zu}%s\n",
+                  l, lstats[l].nodes, lstats[l].mean_deg, lstats[l].min_deg, lstats[l].max_deg,
+                  l + 1 < lstats.size() ? "," : "");
+    f << buf;
+  }
+  f << "  ],\n  \"points\": [\n";
+  for (size_t i = 0; i < pts.size(); ++i) {
+    std::snprintf(buf, sizeof buf,
+                  "    {\"ef\": %zu, \"recall\": %.6f, \"qps\": %.2f, \"mean_dc\": %.1f}%s\n",
+                  pts[i].ef, pts[i].recall, pts[i].qps, pts[i].mean_dc,
+                  i + 1 < pts.size() ? "," : "");
+    f << buf;
+  }
+  f << "  ]\n}\n";
+  std::printf("wrote %s\n", out.c_str());
   return 0;
 }
