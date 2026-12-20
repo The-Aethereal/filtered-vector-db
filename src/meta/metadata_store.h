@@ -24,6 +24,9 @@ class MetadataStore {
   void put(NodeId, std::span<const AttrValue>);
   uint32_t get(NodeId, AttrId) const;  // column read, for post-filter
   roaring::Roaring eval(const FilterExpr&, const roaring::Roaring& live) const;  // Not is vs live
+  // |eval(e, live)| without materialising when cheap (Eq/In/Range/True/Not are exact, no bitmap
+  // built; And/Or fall back to eval). Additive selectivity-estimate API.
+  uint64_t cardinality(const FilterExpr&, const roaring::Roaring& live) const;
   void save(SectionWriter&) const;
   static Result<std::unique_ptr<MetadataStore>> load(SectionReader&);
 
