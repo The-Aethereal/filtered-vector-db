@@ -16,3 +16,4 @@ handoff.md
 compile_commands.json
 *:Zone.Identifier
 *.pub
+snaps/
