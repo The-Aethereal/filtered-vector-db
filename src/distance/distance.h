@@ -9,7 +9,7 @@ using DistFn = float (*)(const float* a, const float* b, size_t dim);
 enum class Metric { L2, InnerProduct, Cosine };
 enum class SimdLevel { Scalar, AVX2, NEON };
 
-SimdLevel detect_simd();        // Scalar until Day 11
+SimdLevel detect_simd();        // NEON on aarch64, else Scalar until Day 11
 DistFn l2_sq(SimdLevel);        // squared L2 for ranking; Euclidean distance = sqrt(l2_sq)
 DistFn neg_dot(SimdLevel);      // -dot(a, b), so smaller is closer
 DistFn cosine_dist(SimdLevel);  // 1 - cos(a, b); 1.0 if either vector has zero norm

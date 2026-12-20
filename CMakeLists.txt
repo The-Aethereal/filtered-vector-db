@@ -20,6 +20,7 @@ add_library(vecdb_core
   src/core/status.cc
   src/distance/scalar.cc
   src/distance/avx2.cc
+  src/distance/neon.cc
   src/index/hnsw.cc
   src/index/graph_stats.cc
   src/query/strategies.cc
