@@ -283,8 +283,8 @@ Reader rule, in this order:
 
  1. Fewer than 9 bytes left → torn tail.
 
- 2. payload_len > MAX_RECORD_BYTES (8 + 8 + dim×4 + 2 + max_attrs×6, known from the
-   header and schema) → corruption, unless fewer than 9 + MAX_RECORD_BYTES bytes
+ 2. payload_len > MAX_RECORD_BYTES (8 + 8 + dim×4 + 2 + kMaxAttrs×6; kMaxAttrs = 16 is a
+   format constant, see docs/wal_format.md) → corruption, unless fewer than 9 + MAX_RECORD_BYTES bytes
    remain from this header to EOF. Without this check, one flipped bit in a length field
     makes record 5 of 1,000 look like it runs past EOF, and the reader would truncate 995
     good records as a “torn tail”.

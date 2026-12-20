@@ -9,7 +9,6 @@
 Day 4 · A — done (by Claude for B): insert with simple selection, back-links + shrink (freed slots zeroed), entry-point update, graph_diag tool.
 
 ## Next
-- Human (B's laptop): `python scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 100` for the hnswlib reference numbers.
 - Day 5 · A — heuristic selection (Alg. 4) for new nodes and for shrinking.
 
 ## Day checklist
@@ -19,13 +18,14 @@ Day 4 · A — done (by Claude for B): insert with simple selection, back-links 
 - [x] Tests: invariants (caps, no self/dup links, zero padding, no isolated nodes), deterministic build, recall 0.9675 on 10k×32 Gaussian (≥ 0.95)
 - [x] tools/graph_diag: level histogram, mean/min/max degree per level, recall@k vs brute force per ef
 - [x] SIFT100k (M=16, efC=100): recall@10 0.9861 at ef=100 (0.9559 @50, 0.9954 @200); build 16 s; level-0 mean degree d̄ = 24.96 (simple selection)
-- [x] scripts/hnswlib_ref.py (hnswlib approved by human): same table from hnswlib's saved index. Synthetic 20k×32: hnswlib d̄0 19.83 vs ours 22.73 — expected until Day 5 (hnswlib always uses the heuristic); the 'within a few %' check moves to Day 5
+- [x] scripts/hnswlib_ref.py (hnswlib approved). hnswlib SIFT100k reference: d̄0 17.84 (ours 24.96, simple selection), recall@10 0.9944 @ef=100 / 0.9742 @50 / 0.9992 @200, build 8.6 s. Day 5 target: d̄0 within a few % of 17.84 and recall ≈ hnswlib
 - Note: on well-separated clusters simple selection plateaus at ~0.87 even at ef=1000 (no inter-cluster edges): use that as the Day 5 heuristic test.
 
 ## Blockers / open questions
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-20 day04: WAL spec reviewed + approved (kMaxAttrs=16 format constant; CRC-valid invalid record = corruption) (by Claude for A)
 - 2026-12-20 day04: DONE — SIFT100k recall@10 0.9861 @ef=100; hnswlib_ref.py added
 - 2026-12-20 day04: HNSW insert (simple selection), back-links + shrink, graph_diag (by Claude for B)
 - 2026-12-20 day03: HNSW layout, levels, visited pool, search_layer + tests (by Claude for B)

@@ -1,4 +1,4 @@
-# WAL format, v1 (Day 4 · B spec — **pending A's review**)
+# WAL format, v1 (Day 4 · B spec — approved by A, 2026-12-20)
 
 Source of truth for `src/storage/wal_writer.cc` (Day 5, B) and `wal_reader.cc` (Day 6, A).
 Summarises and pins down ARCHITECTURE.md "WAL on-disk format" + "Reader rule". Changing anything
@@ -31,32 +31,39 @@ binary32, little-endian, raw bits. **CRC32C** = Castagnoli (reflected poly `0x82
 |---|---|---|---|
 | 0 | payload_len | u32 | bytes after this 9-byte header |
 | 4 | crc | u32 | CRC32C over `payload_len` (4 B) ‖ `type` (1 B) ‖ payload — i.e. everything except itself |
-| 8 | type | u8 | 1 = Insert, 2 = Delete; anything else is a bad record |
+| 8 | type | u8 | 1 = Insert, 2 = Delete; anything else (with a valid CRC) is invalid |
 
 **Insert payload** (`payload_len = 18 + 4·dim + 6·n_attrs`):
 `lsn u64 · id u64 (VecId) · vector dim×f32 · n_attrs u16 · n_attrs × (attr_id u16, value u32)`.
-Attrs are sorted by `attr_id`, no duplicates, `n_attrs ≤ max_attrs` (schema attribute count).
+Attrs are sorted by `attr_id`, no duplicates, `n_attrs ≤ kMaxAttrs`.
 
 **Delete payload** (`payload_len = 16`): `lsn u64 · id u64`.
 
-`MAX_RECORD_BYTES = 8 + 8 + 4·dim + 2 + 6·max_attrs` (the largest legal payload).
+`kMaxAttrs = 16` is a **format constant** (not the schema's count), because `WalReader::Open`
+only knows `dim`. `DB::Open` rejects a schema with more than 16 attributes.
+`MAX_RECORD_BYTES = 8 + 8 + 4·dim + 2 + 6·kMaxAttrs` (the largest legal payload).
 
-A record is **good** iff: the whole payload is present, the CRC matches, the type is known,
-`payload_len` equals the exact size for that type and `n_attrs`, attrs are sorted/unique/≤ max,
-and `lsn == previous_lsn + 1` (the first record of a segment has `lsn == first_lsn`).
+At each record offset the reader classifies what it finds:
+- **good**: whole payload present, CRC matches, and the content is valid: known type,
+  `payload_len` equals the exact size for that type and `n_attrs`, attrs sorted / unique /
+  `≤ kMaxAttrs`, and `lsn == previous_lsn + 1` (first record of a segment: `lsn == first_lsn`).
+- **torn**: payload short of EOF, or CRC mismatch. This is what a crash mid-write can produce.
+- **invalid**: CRC matches but the content is not valid. A crash can't produce this (the CRC
+  says the bytes are what the writer wrote), so it is always **corruption**, even at EOF.
 
 ## 5. Reader rule (apply in this order at each record offset)
 1. Fewer than 9 bytes left → **torn tail**.
 2. `payload_len > MAX_RECORD_BYTES` → **corruption**, unless fewer than `9 + MAX_RECORD_BYTES`
-   bytes remain from this header to EOF (then → step 3). Stops one flipped length bit from turning
+   bytes remain from this header to EOF (then the payload is short of EOF: torn → step 4). Stops one flipped length bit from turning
    995 good records into a "torn tail".
-3. Short payload or bad record (§4) → **torn tail** only if it is the last thing in the file: the
-   record reaches EOF, or every byte after it is zero (file extended but not written).
-4. Bad record with any non-zero byte after it → **corruption**: refuse to open, report the offset.
-   Never skip or drop a record in the middle.
+3. Invalid record (§4) → **corruption**.
+4. Torn record → **torn tail** only if it is the last thing in the file: the record reaches EOF,
+   or every byte after it is zero (file extended but not written). A torn record with any
+   non-zero byte after it → **corruption**: refuse to open, report the offset. Never skip or drop
+   a record in the middle.
 
-Before accepting a torn tail (1–3): scan the remaining bytes (at most ~one record) for any offset
-that parses as a good record with an LSN above the last good one → if found, **corruption**.
+Before accepting a torn tail (rules 1 and 4): scan the remaining bytes (at most ~one record)
+for any offset that parses as a good record with an LSN above the last good one → if found, **corruption**.
 
 A torn tail is allowed **only in the newest segment**; any bad ending in an older segment is
 corruption. Accepted torn tail → truncate the file to `valid_bytes` (end of the last good record)
@@ -64,7 +71,12 @@ before appending again. Header: the newest segment with < 28 bytes, or a bad hea
 zero, means nothing in it was acked → treat as empty (`valid_bytes = 0`, rewrite header). A bad
 header anywhere else, wrong magic/version, or `dim` mismatch → refuse to open.
 
-`TailState`: `Clean` (ends exactly after a good record), `TornTail`, `Corruption`.
+`TailState`: `Clean` (ends exactly after a good record, or right after the header when the
+segment is empty), `TornTail`, `Corruption`.
+
+## Review notes (A, 2026-12-20)
+- `kMaxAttrs` made a format constant: the frozen `WalReader::Open(Env*, path, dim)` has no schema.
+- CRC-valid-but-invalid records are corruption, not torn: only short / bad-CRC can come from a crash.
 
 ## 6. Durability by SyncPolicy
 `EveryRecord`: ack ⇒ durable. `EveryN` / `None`: ack ⇒ applied, maybe not durable (≤ N−1 acked

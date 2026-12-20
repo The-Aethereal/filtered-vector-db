@@ -2,14 +2,13 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 4 (done, spec review pending) → 5 (roadmap day; see docs/PLAN.md)
+**Current day:** 5 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Day 4 · B — done: docs/wal_format.md (pending A's review), Env → PosixEnv, RecordingEnv, tests.
+Day 4 · B — done: docs/wal_format.md (approved by A after 2 fixes), Env → PosixEnv, RecordingEnv, tests.
 
 ## Next
-- A: review and approve docs/wal_format.md (Done-when for Day 4 · B).
 - Day 5 · B — WAL writer (must reproduce the worked-example bytes in wal_format.md §7).
 - Human (optional, when free): sift1m data scripts (see Day 2 note), needed by Day 13.
 
@@ -18,7 +17,7 @@ Day 4 · B — done: docs/wal_format.md (pending A's review), Env → PosixEnv, 
 - [x] PosixEnv (posix_env.h: NewPosixEnv): Append loops on short writes, Read loops to full/EOF (≤ 1 GiB per read()), fsync never retried, F_FULLFSYNC on macOS; ENOENT → NotFound
 - [x] RecordingEnv: logs every Env + file call in order (mutex-guarded); PosixEnv/RecordingEnv written by Sonnet, reviewed
 - [x] Tests (test_env.cc): write+sync+reopen, append, rename over existing, SyncDir, truncate/list/remove, 1 GiB stream into a 64 MiB buffer (1.8 s debug), RecordingEnv order
-- [ ] A approves the spec
+- [x] A approved the spec (fixes: kMaxAttrs = 16 format constant; CRC-valid-but-invalid record = corruption)
 
 ## Blockers / open questions
 - No cluster access for A or B yet. Use the substitutes in docs/PLAN.md § Local-first.
