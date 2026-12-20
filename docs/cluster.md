@@ -33,8 +33,8 @@ Laptop → `git push` (human) → on the login node: `git pull` → `cmake --pre
 ## Laptop facts (from scripts/env_report.sh, until the cluster works)
 | Item | A's laptop | B's laptop |
 |---|---|---|
-| OS (WSL2? distro) | | Windows + WSL2 Ubuntu |
-| CPU model, physical cores | | |
-| SIMD flags | | |
-| RAM | | |
-| gcc / clang / cmake | | |
+| OS (WSL2? distro) | | WSL2 Ubuntu 24.04 |
+| CPU model, physical cores | | i9-13900H, 10 cores / 20 threads (hybrid P+E) |
+| SIMD flags | | avx2 fma (no avx512) |
+| RAM | | 7.6 GiB in WSL |
+| gcc / clang / cmake | | 13.3 / 18.1 / 3.28 |

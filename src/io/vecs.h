@@ -69,8 +69,8 @@ bool read_vecs(const std::string& path, VecArray<T>* out, std::string* err, size
     int32_t d = 0;
     std::memcpy(&d, buf.data(), 4);
     if (d != dim_raw)
-      return fail("record " + std::to_string(i) + " has dim " + std::to_string(d) +
-                  ", expected " + std::to_string(dim));
+      return fail("record " + std::to_string(i) + " has dim " + std::to_string(d) + ", expected " +
+                  std::to_string(dim));
     // memcpy, not a pointer cast: avoids strict-aliasing UB.
     std::memcpy(out->data.data() + i * dim, buf.data() + 4, size_t{dim} * 4);
   }

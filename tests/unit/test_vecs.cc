@@ -1,5 +1,3 @@
-#include "io/vecs.h"
-
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -8,6 +6,8 @@
 #include <filesystem>
 #include <fstream>
 #include <vector>
+
+#include "io/vecs.h"
 
 namespace fs = std::filesystem;
 using vecdb::io::FloatVecs;
@@ -93,7 +93,8 @@ TEST(Vecs, RejectsMissingAndEmptyFiles) {
 
 // Day 1 B "Done when": loads SIFT1M base (1,000,000 x 128) and queries (10,000 x 128).
 // Runs only if the data exists: set VECDB_DATA (default: <repo>/data). Compare the printed
-// first vector with:  python3 -c "import numpy as n;a=n.fromfile('data/sift/sift_base.fvecs','<i4',129);print(a[1:9].view('<f4'))"
+// first vector with:  python3 -c "import numpy as
+// n;a=n.fromfile('data/sift/sift_base.fvecs','<i4',129);print(a[1:9].view('<f4'))"
 TEST(Vecs, LoadsSift1M) {
   const char* env = std::getenv("VECDB_DATA");
   fs::path dir = env ? fs::path(env) : fs::path(VECDB_SOURCE_DIR) / "data";
