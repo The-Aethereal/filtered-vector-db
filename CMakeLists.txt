@@ -67,6 +67,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_concurrency.cc
     tests/unit/test_compaction.cc
     tests/unit/test_review_regressions.cc
+    tests/unit/test_metrics.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)

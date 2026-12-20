@@ -312,14 +312,8 @@ VecDB::~VecDB() = default;
 Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
   if (opts.dim == 0) return Status::InvalidArgument("dim must be > 0");
   if (opts.dir.empty()) return Status::InvalidArgument("dir must not be empty");
-  DistFn dist = nullptr;
-  if (opts.metric == Metric::L2) {
-    dist = l2_sq(detect_simd());
-  } else if (opts.metric == Metric::InnerProduct) {
-    dist = neg_dot(detect_simd());
-  } else {
-    return Status::NotImplemented("cosine metric");
-  }
+  const DistFn dist = dist_for(opts.metric, detect_simd());
+  if (dist == nullptr) return Status::InvalidArgument("unknown metric");
 
   auto impl = std::make_unique<Impl>();
   impl->opts = opts;

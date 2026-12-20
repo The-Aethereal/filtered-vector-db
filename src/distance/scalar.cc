@@ -40,4 +40,16 @@ DistFn cosine_dist(SimdLevel l) {
   return l == SimdLevel::AVX2 ? &cosine_dist_avx2 : &cosine_dist_scalar;
 }
 
+DistFn dist_for(Metric m, SimdLevel lvl) {
+  switch (m) {
+    case Metric::L2:
+      return l2_sq(lvl);
+    case Metric::InnerProduct:
+      return neg_dot(lvl);
+    case Metric::Cosine:
+      return cosine_dist(lvl);
+  }
+  return nullptr;
+}
+
 }  // namespace vecdb

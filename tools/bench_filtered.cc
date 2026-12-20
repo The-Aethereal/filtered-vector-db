@@ -92,7 +92,10 @@ Args parse(int argc, char** argv) {
       a.efc = static_cast<uint32_t>(std::stoul(val()));
     else if (k == "--ef")
       a.ef = std::stoul(val());
-    else if (k == "--gate0")
+    else if (k == "--metric") {
+      if (val() != "l2")
+        die("--metric: only l2 is supported (the derived ground-truth files are squared-L2)");
+    } else if (k == "--gate0")
       a.gate0 = true;
     else
       die("unknown option " + k);
