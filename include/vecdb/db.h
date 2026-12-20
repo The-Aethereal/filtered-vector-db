@@ -52,7 +52,7 @@ class VecDB {
   ~VecDB();
   VecDB(const VecDB&) = delete;
   VecDB& operator=(const VecDB&) = delete;
-  // v0 (Day 7): one mutex serializes everything (Day 13 splits it); Strategy is ignored (Day 8).
+  // v0 (Day 7): one mutex serializes everything (Day 13 splits it); Search honours Strategy (Auto = planner, Day 14).
   // Any WAL Append/Sync error, or a failure applying an already-synced record, poisons the DB:
   // every later call returns that error until reopen. A failed fsync is never retried.
 
