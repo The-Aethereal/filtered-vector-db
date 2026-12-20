@@ -196,7 +196,7 @@ size_t verify(const Config& c, const std::string& dir, uint64_t seed, const RunL
   for (const auto& [id, s] : log.ids) max_id = std::max(max_id, id);
   const size_t k = static_cast<size_t>(max_id) + 64;
   const std::vector<float> q = vec_of(seed ^ 0xABCDEF, 0, c.dim);
-  auto all = db->Search(q, k, True{});
+  auto all = db->Search(q, k, True{}, Strategy::Pre);  // exact verification
   if (is_error(all)) {
     fail("Search(all) failed: " + std::get<Status>(all).ToString());
     return msgs->size();
@@ -221,7 +221,7 @@ size_t verify(const Config& c, const std::string& dir, uint64_t seed, const RunL
       continue;
     }
     if (must_exist) {  // exact vector: its own vector is its nearest neighbour at distance 0
-      auto hit = db->Search(vec_of(seed, id, c.dim), 10, True{});
+      auto hit = db->Search(vec_of(seed, id, c.dim), 10, True{}, Strategy::Pre);
       bool ok = false;
       if (!is_error(hit)) {
         for (const auto& [hid, d] : std::get<std::vector<std::pair<VecId, float>>>(hit))

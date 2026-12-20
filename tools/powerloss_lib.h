@@ -144,7 +144,8 @@ inline std::string RunIteration(uint64_t seed, SyncPolicy sync, const std::strin
   auto db = std::get<std::unique_ptr<VecDB>>(std::move(r));
 
   const size_t big = static_cast<size_t>(next_id) + 16;
-  auto all = db->Search(VecOf(0), big, True{});
+  auto all = db->Search(VecOf(0), big, True{},
+                        Strategy::Pre);  // exact: verification must not be approximate
   if (is_error(all)) return tag + "search failed: " + std::get<Status>(all).ToString();
   std::set<VecId> got;
   for (auto& h : std::get<Hits>(all)) got.insert(h.first);
@@ -192,7 +193,7 @@ inline std::string RunIteration(uint64_t seed, SyncPolicy sync, const std::strin
     return m;
   }
   for (VecId id : got) {
-    auto h = db->Search(VecOf(id), 1, True{});
+    auto h = db->Search(VecOf(id), 1, True{}, Strategy::Pre);
     if (is_error(h) || std::get<Hits>(h).empty() || std::get<Hits>(h)[0].first != id) {
       return tag + "id " + std::to_string(id) + " does not find itself by its vector";
     }

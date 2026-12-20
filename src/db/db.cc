@@ -20,6 +20,7 @@
 
 #include "core/bytes.h"
 #include "meta/metadata_store.h"
+#include "meta/roaring_util.h"
 #include "query/strategies.h"
 #include "roaring/roaring.hh"
 #include "storage/posix_env.h"
@@ -73,6 +74,18 @@ struct VecDB::Impl {
   std::mutex writer_mutex;  // serializes Insert/Remove/Checkpoint; taken BEFORE state_mutex
   mutable std::shared_mutex
       state_mutex;  // guards index/meta/maps/live; Search shared, apply exclusive
+  // Writer preference: glibc's shared_mutex favours readers, so a steady stream of searches can
+  // starve Insert/Checkpoint forever. Exclusive lockers hold the turnstile while they wait; new
+  // readers pass through it first, so they queue behind a waiting writer.
+  mutable std::mutex turnstile;
+  std::shared_lock<std::shared_mutex> ReadLock() const {
+    { std::lock_guard<std::mutex> t(turnstile); }
+    return std::shared_lock<std::shared_mutex>(state_mutex);
+  }
+  std::unique_lock<std::shared_mutex> WriteLock() const {
+    std::lock_guard<std::mutex> t(turnstile);
+    return std::unique_lock<std::shared_mutex>(state_mutex);
+  }
 
   void SetPoison(const Status& s) {
     std::lock_guard<std::mutex> l(poison_mu);
@@ -172,9 +185,9 @@ struct VecDB::Impl {
     std::vector<std::byte> lb(r.size(kSecDbLive));
     if (Status s = r.read(kSecDbLive, lb); !s.ok()) return s;
     const char* lp = reinterpret_cast<const char*>(lb.data());
-    if (roaring::Roaring::serializedSizeInBytesSafe(lp, lb.size()) != lb.size())
-      return bad("bad live bitmap");
-    roaring::Roaring lv = roaring::Roaring::readSafe(lp, lb.size());
+    auto maybe_lv = read_bitmap_untrusted(lp, lb.size());
+    if (!maybe_lv) return bad("bad live bitmap");
+    roaring::Roaring lv = std::move(*maybe_lv);
     if (!lv.isEmpty() && lv.maximum() >= n) return bad("live bitmap beyond node count");
 
     ByteReader idr(ib);
@@ -357,7 +370,7 @@ Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrV
   // WAL append + sync with no state lock held: readers are never stalled by an fsync.
   if (Status s = d.Log(rec); !s.ok()) return s;
   // The record is in the WAL: a failure to apply it is fatal for this process (reopen replays it).
-  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
+  auto xl = d.WriteLock();
   if (Status s = d.ApplyInsert(id, vec.data(), attrs); !s.ok()) {
     d.SetPoison(s);
     return s;
@@ -376,7 +389,7 @@ Status VecDB::Remove(VecId id) {
   rec.lsn = d.last_lsn + 1;
   rec.id = id;
   if (Status s = d.Log(rec); !s.ok()) return s;
-  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
+  auto xl = d.WriteLock();
   if (Status s = d.ApplyRemove(id); !s.ok()) {
     d.SetPoison(s);
     return s;
@@ -388,7 +401,7 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
                                                            const FilterExpr& filter,
                                                            Strategy strategy, SearchStats* stats) {
   Impl& d = *impl_;
-  std::shared_lock<std::shared_mutex> lock(d.state_mutex);
+  auto lock = d.ReadLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
   if (q.size() != d.opts.dim) return Status::InvalidArgument("query size != dim");
 
@@ -411,7 +424,7 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
 
 DbStats VecDB::stats() const {
   const Impl& d = *impl_;
-  std::shared_lock<std::shared_mutex> lock(d.state_mutex);
+  auto lock = d.ReadLock();
   DbStats st;
   st.nodes = d.node_to_id.size();
   st.live = d.live.cardinality();
@@ -425,7 +438,7 @@ DbStats VecDB::stats() const {
 Status VecDB::Checkpoint() {
   Impl& d = *impl_;
   std::lock_guard<std::mutex> wl(d.writer_mutex);
-  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
+  auto xl = d.WriteLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
 
   // (1) Every record the snapshot covers must be in a WAL file first (matters under EveryN/None).
@@ -460,7 +473,7 @@ Status VecDB::Checkpoint() {
 Status VecDB::Compact() {
   Impl& d = *impl_;
   std::lock_guard<std::mutex> wl(d.writer_mutex);
-  std::unique_lock<std::shared_mutex> xl(d.state_mutex);
+  auto xl = d.WriteLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
 
   // (1) Same as Checkpoint: every acked record must be in a WAL file before the snapshot.

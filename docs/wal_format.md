@@ -70,8 +70,8 @@ last good one → if found, **corruption**.
 
 A torn tail is allowed **only in the newest segment**; any bad ending in an older segment is
 corruption. Accepted torn tail → truncate the file to `valid_bytes` (end of the last good record)
-before appending again. Header: the newest segment with < 28 bytes, or an all-zero file, means
-nothing in it was acked → `valid_bytes = 0`, TornTail; replay deletes that segment and syncs the
+before appending again. Header: the newest segment with 1–27 bytes, or an all-zero file, means
+nothing in it was acked → `valid_bytes = 0`, TornTail (a 0-byte file is `Clean`: nothing to cut); replay deletes that segment and syncs the
 dir (the next writer creates a fresh one at `last_lsn + 1`). An all-zero header followed by data
 is corruption. A bad
 header anywhere else, wrong magic/version, or `dim` mismatch → refuse to open.

@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/bytes.h"
+#include "meta/roaring_util.h"
 #include "storage/section_ids.h"
 #include "storage/snapshot.h"
 
@@ -123,10 +124,10 @@ Result<std::unique_ptr<MetadataStore>> MetadataStore::load(SectionReader& r) {
       auto raw = ir.bytes(nbytes);
       if (!ir.ok()) return bad("bad inverted section");
       const char* p = reinterpret_cast<const char*>(raw.data());
-      // readSafe aborts on malformed input, so validate the bytes first.
-      if (roaring::Roaring::serializedSizeInBytesSafe(p, raw.size()) != nbytes)
-        return bad("bad bitmap");
-      auto bm = roaring::Roaring::readSafe(p, raw.size());
+      if (raw.size() != nbytes) return bad("bad bitmap");
+      auto maybe = read_bitmap_untrusted(p, raw.size());
+      if (!maybe) return bad("bad bitmap");
+      roaring::Roaring bm = std::move(*maybe);
       // Same invariants put() keeps: no empty bitmaps, every id is a row of the column holding
       // exactly this value, values strictly ascending (no duplicates).
       if (bm.isEmpty() || bm.maximum() >= col.size()) return bad("bitmap ids outside column");

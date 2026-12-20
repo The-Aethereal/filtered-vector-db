@@ -165,7 +165,9 @@ TEST_F(WalFuzzTest, TruncationAnywhereYieldsExactCompletePrefix) {
       while (complete < w.recs.size() && w.off[complete + 1] <= cut) ++complete;
       ASSERT_NE(rd.state(), TailState::Corruption) << ctx;
       if (cut < kHeaderBytes) {
-        EXPECT_EQ(rd.state(), TailState::TornTail) << ctx;
+        // wal_format.md §5: an empty file has nothing to truncate (Clean); 1–27 bytes = torn
+        // header.
+        EXPECT_EQ(rd.state(), cut == 0 ? TailState::Clean : TailState::TornTail) << ctx;
         EXPECT_EQ(rd.valid_bytes(), 0u) << ctx;
         EXPECT_FALSE(rd.Next().has_value()) << ctx;
         continue;
