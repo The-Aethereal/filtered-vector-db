@@ -5,7 +5,8 @@
 //   bench_filtered --dataset sift1m --regime official --queries 1000      # vs
 //   sift_groundtruth.ivecs bench_filtered --dataset sift100k --gate0                             #
 //   Gate 0: C++ == Python GT
-// Options: --data-dir data  --k 10  --strategy brute|pre|post|strict|permissive  --out <file>.json
+// Options: --data-dir data  --k 10  --strategy brute|pre|post|strict|permissive|auto  --out
+// <file>.json
 //          --M 16 --efc 200 --ef 100   (HNSW build / search parameters for the graph strategies)
 #include <unistd.h>
 
@@ -51,6 +52,7 @@ std::optional<Strategy> strategy_of(const std::string& s) {
   if (s == "post") return Strategy::Post;
   if (s == "strict") return Strategy::TraverseStrict;
   if (s == "permissive") return Strategy::TraversePermissive;
+  if (s == "auto") return Strategy::Auto;
   return std::nullopt;
 }
 
@@ -92,7 +94,7 @@ Args parse(int argc, char** argv) {
 
   if (a.gate0 && a.strategy != "brute") die("--gate0 only works with --strategy brute");
   if (a.strategy != "brute" && !strategy_of(a.strategy))
-    die("--strategy must be brute, pre, post, strict or permissive");
+    die("--strategy must be brute, pre, post, strict, permissive or auto");
   return a;
 }
 

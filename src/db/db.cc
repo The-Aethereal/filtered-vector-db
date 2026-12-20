@@ -1,6 +1,6 @@
 // VecDB v0 (Day 7): WAL-then-apply, replay on Open, poison on I/O failure.
 // Concurrency: one std::mutex serializes Insert, Remove and Search (Day 13 adds the shared_mutex).
-// Strategy is ignored: every search is "traverse permissive" with a live-and-filter predicate
+// Search honours Strategy via search_filtered (Auto = planner, Day 14)
 // (Day 8 adds the real strategies). Checkpoint (Day 9): snapshot + WAL rotation + retention; Open
 // recovers from the newest valid snapshot and replays the WAL after it. Compact is NotImplemented.
 #include "vecdb/db.h"
@@ -15,6 +15,7 @@
 
 #include "core/bytes.h"
 #include "meta/metadata_store.h"
+#include "query/strategies.h"
 #include "roaring/roaring.hh"
 #include "storage/posix_env.h"
 #include "storage/section_ids.h"
@@ -361,8 +362,8 @@ Status VecDB::Remove(VecId id) {
 }
 
 Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float> q, size_t k,
-                                                           const FilterExpr& filter, Strategy,
-                                                           SearchStats* stats) {
+                                                           const FilterExpr& filter,
+                                                           Strategy strategy, SearchStats* stats) {
   Impl& d = *impl_;
   std::lock_guard<std::mutex> lock(d.mu);
   if (!d.poison.ok()) return d.poison;
@@ -374,13 +375,12 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
     for (const Neighbor& nb : nbs) out.emplace_back(d.node_to_id[nb.id], nb.dist);
   };
   const size_t ef = std::max<size_t>(k, 100);
+  // Explicit strategies are honoured; Auto goes through the planner (exact |S|/n, mean degree).
   if (std::holds_alternative<True>(filter)) {
-    auto pass = [&](NodeId n) { return d.live.contains(n); };
-    emit(d.index->search(q.data(), k, ef, pass, FilterMode::Permissive, stats));
+    emit(search_filtered(strategy, *d.index, q.data(), k, ef, d.live, stats));
   } else {
     const roaring::Roaring allowed = d.meta->eval(filter, d.live);  // already restricted to live
-    auto pass = [&](NodeId n) { return allowed.contains(n); };
-    emit(d.index->search(q.data(), k, ef, pass, FilterMode::Permissive, stats));
+    emit(search_filtered(strategy, *d.index, q.data(), k, ef, allowed, stats));
   }
   return out;
 }

@@ -21,6 +21,7 @@ add_library(vecdb_core
   src/distance/scalar.cc
   src/index/hnsw.cc
   src/query/strategies.cc
+  src/query/planner.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
   src/storage/snapshot.cc
@@ -48,6 +49,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_interfaces.cc
     tests/unit/test_hnsw.cc
     tests/unit/test_filter_strategies.cc
+    tests/unit/test_planner.cc
     tests/unit/test_metadata.cc
     tests/unit/test_env.cc
     tests/unit/test_wal_writer.cc

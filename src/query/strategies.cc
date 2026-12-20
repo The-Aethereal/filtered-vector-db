@@ -50,11 +50,20 @@ std::vector<Neighbor> pre(const HnswIndex& idx, const float* q, size_t k,
 
 std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const float* q, size_t k,
                                       size_t ef, const roaring::Roaring& passing, SearchStats* st,
-                                      double alpha, uint64_t budget) {
+                                      double alpha, uint64_t budget, PlanDecision* plan) {
   const size_t card = static_cast<size_t>(passing.cardinality());
   const size_t want = std::min(k, card);
   if (want == 0) return {};
-  if (s == Strategy::Pre || s == Strategy::Auto) return pre(idx, q, k, passing, st);
+  if (s == Strategy::Auto) {
+    PlannerConfig cfg;
+    cfg.alpha = alpha;
+    const PlanDecision d =
+        Planner(Planner::MeanDegreeSampled(idx), cfg).Plan(card, idx.size(), k, ef);
+    if (plan) *plan = d;
+    return search_filtered(d.strategy, idx, q, k, ef, passing, st, alpha,
+                           budget ? budget : d.budget);
+  }
+  if (s == Strategy::Pre) return pre(idx, q, k, passing, st);
 
   std::vector<Neighbor> out;
   if (s == Strategy::Post) {
