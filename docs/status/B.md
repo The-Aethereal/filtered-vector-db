@@ -11,7 +11,7 @@ Day 2 · B — scripts done and tested on synthetic data; waiting for the real-d
 ## Next
 - Human (laptop, ~10–20 min total), from the repo root:
   1. `uv venv && source .venv/bin/activate && uv pip install numpy torch`
-  2. `cd scripts && python3 kmeans.py --dataset sift100k && python3 gen_attrs.py --dataset sift100k && python3 ground_truth.py --dataset sift100k --queries 1000 && cd ..`
+  2. `python3 scripts/kmeans.py --dataset sift100k && python3 scripts/gen_attrs.py --dataset sift100k && python3 scripts/ground_truth.py --dataset sift100k --queries 1000`
   3. `./scripts/check.sh release && build/release/bench_filtered --dataset sift100k --gate0` → expect "Gate 0: PASS"
   4. `build/release/bench_filtered --dataset sift1m --regime official --queries 1000` → expect ≥ 0.999
   5. Same as step 2 with `--dataset sift1m` (bigger; run when the laptop is free). Paste the outputs to Claude.

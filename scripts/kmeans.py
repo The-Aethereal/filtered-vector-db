@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from vecs import parse_dataset, derived_dir, read_fvecs, write_fvecs, write_ivecs
+REPO_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 CHUNK = 20000  # points per distance block: 20000 x 1000 floats = 80 MB
 
@@ -28,7 +29,7 @@ def assign(x, cent, cnorm):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True)
-    ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--data-dir", default=REPO_DATA)
     ap.add_argument("--k", type=int, default=1000)
     ap.add_argument("--iters", type=int, default=20)
     ap.add_argument("--queries", type=int, default=10000)

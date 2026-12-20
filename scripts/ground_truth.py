@@ -13,6 +13,7 @@ import numpy as np
 import torch
 
 from vecs import parse_dataset, derived_dir, read_fvecs, read_ivecs, write_fvecs, write_ivecs
+REPO_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 SLACK = 50
 
@@ -26,7 +27,7 @@ def sqdist64(q, base, ids):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True)
-    ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--data-dir", default=REPO_DATA)
     ap.add_argument("--queries", type=int, default=10000)
     ap.add_argument("--k", type=int, default=10)
     ap.add_argument("--regimes", default="indep,corr,anti")

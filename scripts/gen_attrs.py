@@ -5,12 +5,13 @@ import os
 import numpy as np
 
 from vecs import parse_dataset, derived_dir, read_ivecs, write_ivecs
+REPO_DATA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dataset", required=True)
-    ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--data-dir", default=REPO_DATA)
     a = ap.parse_args()
 
     n, _ = parse_dataset(a.dataset)
