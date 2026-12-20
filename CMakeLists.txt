@@ -85,6 +85,11 @@ target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
 vecdb_set_sanitizers(gate1)
 
+add_executable(paper_search tools/paper_search.cc)
+target_link_libraries(paper_search PRIVATE vecdb_core)
+vecdb_set_warnings(paper_search)
+vecdb_set_sanitizers(paper_search)
+
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)
   foreach(bm bm_smoke bm_bitmap)
