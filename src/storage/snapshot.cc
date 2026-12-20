@@ -95,6 +95,9 @@ Result<SectionReader> SectionReader::open(Env* env, const std::string& path) {
   std::vector<std::byte> head(kHeaderBytes);
   s = ReadExact(r.file_.get(), head, path);
   if (!s.ok()) return s;
+  // The header was readable, so the file is not empty: a 0 size means stat failed (an I/O error,
+  // not corruption: the caller must not quarantine the snapshot).
+  if (file_size == 0) return Status::IOError("cannot stat snapshot: " + path);
   ByteReader hr(head);
   if (hr.bytes(8).size() != 8 || std::memcmp(head.data(), kMagic, 8) != 0)
     return Status::Corruption("bad snapshot magic: " + path);

@@ -94,6 +94,11 @@ Status RecordingEnv::List(const std::string& dir, std::vector<std::string>* out)
   return base_->List(dir, out);
 }
 
+Status RecordingEnv::LockFile(const std::string& path, std::unique_ptr<FileLock>* out) {
+  Log("LockFile " + path);
+  return base_->LockFile(path, out);
+}
+
 Status RecordingEnv::Remove(const std::string& path) {
   Log("Remove " + path);
   return base_->Remove(path);

@@ -88,6 +88,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_powerloss.cc
     tests/unit/test_c_api.cc
     src/db/c_api.cc  # also built into libvecdb_c.so; compiled here so the test can link it
+    tests/unit/test_db_hardening.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
   target_link_libraries(vecdb_tests PRIVATE vecdb_core GTest::gtest_main)
