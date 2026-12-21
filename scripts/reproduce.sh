@@ -40,9 +40,9 @@ if [[ $skip_data -eq 0 ]]; then
   step "2/8 fetch SIFT"
   ./scripts/fetch_sift.sh
   step "3/8 derived data (kmeans, attrs, ground truth)"
-  python3 scripts/kmeans.py --dataset "$DATASET" --data-dir data
-  python3 scripts/gen_attrs.py --dataset "$DATASET" --data-dir data
-  python3 scripts/ground_truth.py --dataset "$DATASET" --data-dir data --check-official
+  # official SIFT1M ground truth only applies to the full 1M base
+  official=""; [ "$DATASET" = sift1m ] && official="--check-official"
+  scripts/make_derived.sh "$DATASET" --data-dir data $official
 else
   echo "(skipping steps 2-3: --skip-data)"
 fi

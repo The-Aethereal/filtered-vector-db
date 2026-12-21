@@ -22,7 +22,7 @@ def load_points(paths):
             doc = json.load(f)
         par = doc["params"]
         for pt in doc["points"]:
-            key = "%s|%s|%s|t=%d|ef=%d" % (par["dataset"], par["strategy"], pt["regime"], pt["t"], par["ef"])
+            key = "%s|%s|%s|t=%d|ef=%d" % (par["dataset"], par["strategy"], pt["regime"], pt["t"], pt.get("ef", par["ef"]))
             pts[key] = {"recall": pt["recall"], "qps": pt["qps"], "queries": par["queries"]}
     return pts
 
