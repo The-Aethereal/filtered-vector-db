@@ -1,4 +1,35 @@
 {
-  "note": "EMPTY: create on the reference machine with scripts/reproduce.sh --bless, then commit",
-  "points": {}
+  "note": "reference numbers; regenerate with check_repro.py --bless",
+  "points": {
+    "sift100k|permissive|corr|t=100|ef=100": {
+      "qps": 8441.38,
+      "queries": 200,
+      "recall": 0.9945
+    },
+    "sift100k|permissive|indep|t=100|ef=100": {
+      "qps": 1606.81,
+      "queries": 200,
+      "recall": 1.0
+    },
+    "sift100k|post|indep|t=500|ef=100": {
+      "qps": 8176.37,
+      "queries": 200,
+      "recall": 0.994
+    },
+    "sift100k|pre|anti|t=10|ef=100": {
+      "qps": 29720.54,
+      "queries": 200,
+      "recall": 1.0
+    },
+    "sift100k|strict|indep|t=100|ef=100": {
+      "qps": 7680.44,
+      "queries": 200,
+      "recall": 0.579
+    },
+    "sift100k|strict|indep|t=10|ef=100": {
+      "qps": 35286.0,
+      "queries": 200,
+      "recall": 1.0
+    }
+  }
 }
