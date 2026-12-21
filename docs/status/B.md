@@ -2,14 +2,16 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 16 (code through Day 18 drafted; real-data runs pending) (roadmap day; see docs/PLAN.md)
+**Current day:** 17 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Storage side through Day 18 integrated (2026-12-20): crash harness, power-loss loop, compaction, reader/writer locks (writer-preferring), dir LOCK + Close, fault-env truncate model, review fixes, DURABILITY.md.
+Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2026-12-20, 2,340 points), README filled from them. Auto within 0.75–0.98 of the best strategy on SIFT1M, up to 152× brute force.
 
 ## Next
-- Record results in DURABILITY.md and README.
+- Day 17: Gate 3 — human runs `scripts/reproduce.sh --bless` once, commits results/reference.
+- Optional: arXiv paper-search demo data (docs/arxiv_dataset.md).
+- Day 19–20: demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag (human), VectorForge submission.
 
 ## Day checklist
 - [x] Sync cost (WSL2 ext4, dim 128, 5k inserts): EveryRecord 449 ops/s (p50 1.6 ms), EveryN(32) 8,184, None 15,069 ops/s
@@ -26,6 +28,7 @@ Storage side through Day 18 integrated (2026-12-20): crash harness, power-loss l
 - No cluster access for A or B yet. Use the substitutes in docs/PLAN.md § Local-first.
 
 ## Log (newest first, max 8)
+- 2026-12-21 day16: final benchmarks + README; fixes found by them: O(|S|) per-query bitset (up to 25× on SIFT1M), planner probe cost
 - 2026-12-20 days 10–18 (B side) via parallel subagents + integration; 213 tests green
 - 2026-12-20 day08: snapshots + save/load (Sonnet subagent, reviewed)
 - 2026-12-20 day06: FaultInjectionEnv + tests; profiling draft (callgrind)
@@ -33,4 +36,3 @@ Storage side through Day 18 integrated (2026-12-20): crash harness, power-loss l
 - 2026-12-20 day04: WAL spec, PosixEnv, RecordingEnv + tests
 - 2026-12-20 day03: MetadataStore + filter eval + differential test + benchmarks
 - 2026-12-20 day02: DONE — Gate 0 PASS on sift100k; official SIFT1M match 1.0000
-- 2026-12-20 day02: data contract + data scripts; Gate 0 synthetic PASS

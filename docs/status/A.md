@@ -2,15 +2,16 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 16 (code through Day 18 drafted; real-data runs pending) (roadmap day; see docs/PLAN.md)
+**Current day:** 17 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
-Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (docs/INTEGRATION_REPORT.md), 213 tests green (gcc debug/asan/release, clang, tsan subset).
+Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2026-12-20, 2,340 points), README filled from them. Auto within 0.75–0.98 of the best strategy on SIFT1M, up to 152× brute force.
 
 ## Next
-- Human (laptop): real-data runs — see "Laptop run list" in docs/INTEGRATION_REPORT.md / chat: sweep_day09.sh, planner/fit_cost, param sweep, scaling table, SIMD before/after, crash_loop.sh, powerloss_loop, gate2.
-- Fill README/DESIGN/INTERVIEW_PREP placeholders from those results; teach-back when A is back.
+- Day 17: Gate 3 — human runs `scripts/reproduce.sh --bless` once, commits results/reference.
+- Optional: arXiv paper-search demo data (docs/arxiv_dataset.md).
+- Day 19–20: demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag (human), VectorForge submission.
 
 ## Day checklist
 - [x] Day 13 sweep SIFT100k (results/day13): 5 strategies × indep/corr/anti × 5 s. Anti breaks traversal (permissive 30k DCs at s=10% vs Pre 10k); corr keeps strict connected (0.996 @ 7451 QPS at s=10%, 4× Pre)
@@ -35,6 +36,7 @@ Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (d
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-21 day16: final benchmarks + README; fixes found by them: O(|S|) per-query bitset (up to 25× on SIFT1M), planner probe cost
 - 2026-12-20 days 10–18: 44 parallel subagent branches + integration (prefetch, SIMD dispatch, planner v1/v2, deletes, compaction, locking, CLI, C API, fuzz, docs)
 - 2026-12-20 day08: filter strategies + budget (Sonnet subagent, reviewed)
 - 2026-12-20 day07: VecDB v0 + Gate 1 test + tools/gate1 (Sonnet subagent, reviewed; poison fix)
@@ -42,4 +44,3 @@ Days 1–18 code integrated on main (2026-12-20): 44 parallel branches merged (d
 - 2026-12-20 day05: DONE — SIFT100k efC=200 matches hnswlib (0.9958 @100, d̄0 19.75)
 - 2026-12-20 day05: heuristic selection (connect + shrink), graph_diag results JSON (by Claude for B)
 - 2026-12-20 day04: WAL spec reviewed + approved (kMaxAttrs=16 format constant; CRC-valid invalid record = corruption) (by Claude for A)
-- 2026-12-20 day04: DONE — SIFT100k recall@10 0.9861 @ef=100; hnswlib_ref.py added
