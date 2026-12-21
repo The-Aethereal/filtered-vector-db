@@ -50,6 +50,7 @@ std::vector<Hits> run_queries(VecDB& db, const io::FloatVecs& qs, size_t nq) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   std::string dataset = "sift100k", data_dir = "data", dir = "/tmp/gate1db", sync = "every";
   size_t nq = 1000;
   for (int i = 1; i < argc; ++i) {

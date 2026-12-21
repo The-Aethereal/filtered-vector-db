@@ -349,6 +349,7 @@ void write_json(const Args& a, const Data& d, const std::vector<Point>& pts, con
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   Args a = parse(argc, argv);
   auto [n, dname] = dataset_size(a.dataset);
   Data d;

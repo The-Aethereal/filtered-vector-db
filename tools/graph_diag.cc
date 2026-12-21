@@ -339,6 +339,7 @@ void write_components_json(const Args& a, const HnswIndex& idx, const std::strin
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   const Args a = parse(argc, argv);
   const bool loading = !a.load_snapshot.empty();
   io::FloatVecs base, queries;

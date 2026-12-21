@@ -106,6 +106,7 @@ struct Row {
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   const Args a = parse(argc, argv);
   namespace fs = std::filesystem;
   std::error_code ec;

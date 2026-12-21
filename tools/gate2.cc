@@ -75,6 +75,7 @@ struct StratSpec {
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   std::string dataset = "sift100k", data_dir = "data", dir = "/tmp/gate2db", sync = "none";
   size_t nq = 200;
   bool strict_docs = false;

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <cstdio>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -16,6 +17,7 @@
 using namespace vecdb;
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   uint64_t iters = 1000, seed = 1;
   std::string dir = (std::filesystem::temp_directory_path() / "powerloss_loop").string();
   for (int i = 1; i < argc; ++i) {

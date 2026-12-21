@@ -292,6 +292,7 @@ bool run_child(const Config& c, const std::string& dir, uint64_t seed, int delay
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::setvbuf(stdout, nullptr, _IOLBF, 0);  // line-buffered: progress shows up in logs live
   Config c;
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
