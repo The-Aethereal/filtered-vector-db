@@ -8,8 +8,8 @@ one sentence of why in `docs/adr/`.
 |---|---|---|
 | 0 | 2 | PASS 2026-12-20 (sift100k; official SIFT1M GT match 1.0000) |
 | 1 | 7 | PASS 2026-12-20 (sift100k) |
-| 2 | 12 | Open: `gate2` tool written; CI/ASan/CLI items pending |
-| 3 | see `docs/roadmap/day-17.md` | Not reached |
+| 2 | 12 | PASS 2026-12-20 (sift100k; permissive s=1% 1.000 after budget→Pre fallback) |
+| 3 | 17 | PASS 2026-12-21 (reproduce.sh, recall Δ 0.0000 on 6 points; same machine) |
 
 ## Gate 0 — measuring stick is right (Day 2)
 - Criterion: C++ brute force on 100 filtered queries equals the Python (GPU-free) ground truth.

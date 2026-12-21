@@ -12,8 +12,8 @@ Short records of decisions that are costly to change. Each has Decision, Why, Co
 | 0006 | WAL segments: whole-segment validation, new segment per Open | accepted |
 | 0007 | Poison on WAL I/O failure, no fsync retry | accepted |
 | 0008 | Snapshot format, atomic write, no mmap, keep 2 | accepted |
-| 0009 | VecDB pimpl + one mutex (shared_mutex planned) | accepted |
-| 0010 | AVX2 via target attributes | accepted (not yet implemented) |
+| 0009 | VecDB pimpl + writer mutex, shared_mutex readers, writer-priority turnstile | accepted (implemented) |
+| 0010 | AVX2 via target attributes (+ NEON, runtime dispatch) | accepted (implemented) |
 | 0011 | hnswlib only as a referee script | accepted |
 | 0012 | Metrics: cosine stores raw vectors and uses a cosine kernel | accepted (A to confirm) |
 
