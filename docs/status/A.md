@@ -3,15 +3,15 @@
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
 **Current day:** 19 (roadmap day; see docs/PLAN.md)
-**Gate status:** Gate 0 PASS (2026-12-20, sift100k)
+**Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21)
 
 ## Now
-Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2026-12-20, 2,340 points), README filled from them. Auto within 0.75–0.98 of the best strategy on SIFT1M, up to 152× brute force.
+Days 0–18 engineering DONE (2026-12-21). Gates 0–3 PASS. README, results, DESIGN/FR table/interview prep/CHANGELOG refreshed with final numbers. Handoff for a new agent session: docs/agent/HANDOFF.md.
 
 ## Next
-- Gate 3 on A's machine from a fresh clone (optional confirmation).
-- Optional: arXiv paper-search demo data (docs/arxiv_dataset.md).
-- Day 19–20: demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag (human), VectorForge submission.
+- Paper-search demo (last missing VectorForge item): human downloads arXiv metadata, runs docs/arxiv_dataset.md; agent then tests tools/paper_search end to end.
+- Small cleanups: CLI `stats` vector counts; paper_search prints chosen strategy; metric in WAL-only DBs; chart colour consistency.
+- Day 19–20 (human): demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag, VectorForge submission (deadline 2027-01-20). Optional: Gate 3 on A's machine from a fresh clone.
 
 ## Day checklist
 - [x] Gate 3 REPRODUCED (2026-12-21): recall Δ 0.0000 on all 6 reference points, QPS within ±16 %
@@ -37,6 +37,7 @@ Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2
 - No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
 
 ## Log (newest first, max 8)
+- 2026-12-21 day17: Gate 3 REPRODUCED; docs refreshed; handoff written
 - 2026-12-21 day16: final benchmarks + README; fixes found by them: O(|S|) per-query bitset (up to 25× on SIFT1M), planner probe cost
 - 2026-12-20 days 10–18: 44 parallel subagent branches + integration (prefetch, SIMD dispatch, planner v1/v2, deletes, compaction, locking, CLI, C API, fuzz, docs)
 - 2026-12-20 day08: filter strategies + budget (Sonnet subagent, reviewed)
@@ -44,4 +45,3 @@ Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2
 - 2026-12-20 day06: WalReader + ReplayWal + reader-rule tests (by Claude for B)
 - 2026-12-20 day05: DONE — SIFT100k efC=200 matches hnswlib (0.9958 @100, d̄0 19.75)
 - 2026-12-20 day05: heuristic selection (connect + shrink), graph_diag results JSON (by Claude for B)
-- 2026-12-20 day04: WAL spec reviewed + approved (kMaxAttrs=16 format constant; CRC-valid invalid record = corruption) (by Claude for A)
