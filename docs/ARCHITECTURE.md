@@ -345,43 +345,40 @@ one, because that older snapshot is the fallback. Delete only what is older than
 
 Repo structure
 
- vecdb/
- ├── CMakeLists.txt CMakePresets.json .clang-format .gitignore
- ├── README.md DESIGN.md                       # DESIGN.md: architecture,
- algorithms, complexity, limitations
- ├── cmake/          Warnings.cmake Sanitizers.cmake Simd.cmake
- ├── include/vecdb/ db.h options.h filter.h status.h         # public API only
- ├── src/
- │   ├── core/       status.cc crc32c.cc aligned.h rng.h
- │   ├── distance/   scalar.cc avx2.cc neon.cc dispatch.cc     # avx2.cc alone
- gets -mavx2 -mfma
- │   ├── index/      hnsw.h hnsw.cc brute_force.h visited_pool.h
- │   ├── meta/       schema.h metadata_store.cc filter_eval.cc
- │   ├── storage/    env.h posix_env.cc fault_env.cc wal_writer.cc
- wal_reader.cc snapshot.cc
- │   ├── query/      prefilter.cc postfilter.cc traversal.cc planner.cc
- cost_model.h
- │   └── db/         db.cc recovery.cc checkpoint.cc compaction.cc
- ├── tools/          vecdb_cli.cc bench_filtered.cc crash_child.cc
- graph_diag.cc
- ├── tests/
- │   ├── unit/       test_hnsw.cc test_wal.cc test_snapshot.cc test_filter.cc
-
- test_distance.cc test_cli.cc ...
- │   └── crash/      crash_harness.py power_loss_test.cc
- ├── bench/micro/    bm_distance.cc bm_bitmap.cc                      # Google
- Benchmark
- ├── scripts/        gen_attrs.py ground_truth_gpu.py kmeans_gpu.py plot.py
- hnswlib_ref.py
- │   │               embed_arxiv.py paper_search.py
- │   └── slurm/      bench_final.sbatch gt.sbatch crash.sbatch embed.sbatch
- ├── results/        <date>_<commit>_<experiment>.json       # committed
- ├── third_party/    roaring/ roaring.c roaring.h roaring.hh # CRoaring
- amalgamation, vendored
- ├── data/           (gitignored; symlink to cluster scratch)
- ├── docs/           wal_format.md snapshot_format.md data.md cluster.md
- │   └── adr/        0001-*.md 0002-scope.md 0003-vectorforge.md
- └── .github/workflows/ci.yml
+vecdb/
+├── CMakeLists.txt CMakePresets.json .clang-format .gitignore LICENSE (MIT)
+├── README.md CHANGELOG.md CONTRIBUTING.md SETUP.md
+├── cmake/          Dependencies.cmake (CRoaring via FetchContent) Sanitizers.cmake Warnings.cmake
+├── include/vecdb/  db.h status.h version.h c_api.h              # public API only
+├── src/
+│   ├── core/       types.h aligned.h bytes.h rng.h status.cc version.cc
+│   ├── distance/   distance.h scalar.cc avx2.{h,cc} neon.{h,cc}  # runtime dispatch (detect_simd)
+│   ├── index/      hnsw.{h,cc} brute_force.h visited_pool.h search_stats.h graph_stats.{h,cc}
+│   ├── meta/       schema.h filter.h filter_eval.cc filter_parse.{h,cc} metadata_store.{h,cc}
+│   ├── storage/    env.h posix_env.* recording_env.* fault_env.* crc32c.* wal.h wal_writer.cc
+│   │               wal_reader.cc snapshot.{h,cc} section_ids.h
+│   ├── query/      strategies.{h,cc} planner.{h,cc} local_probe.{h,cc} cost_table.{h,cc,inc}
+│   ├── db/         db.cc (open/recover, insert, remove, search, checkpoint, compact) c_api.cc
+│   ├── eval/       recall.h filters.h
+│   └── io/         vecs.h
+├── tools/          vecdb_cli.cc (binary: vecdb) bench_filtered.cc graph_diag.cc gate1.cc gate2.cc
+│                   crash_harness.cc powerloss_loop.cc powerloss_lib.h bench_threads.cc
+│                   bench_sync.cc fuzz_wal_reader.cc paper_search.cc
+├── tests/unit/     test_hnsw.cc test_wal_*.cc test_snapshot*.cc test_checkpoint.cc test_db*.cc
+│                   test_planner.cc test_concurrency.cc test_compaction.cc test_powerloss.cc ...
+├── bench/micro/    bm_distance.cc bm_bitmap.cc bm_hnsw.cc bm_wal.cc bm_smoke.cc  # Google Benchmark
+├── python/         vecdb.py (ctypes over c_api.h) test_vecdb.py
+├── scripts/        data: fetch_sift.sh make_derived.sh gen_attrs.py ground_truth.py kmeans.py
+│                   benchmarks: final_bench.sh sweep_day09.sh sweep_day13.sh param_sweep.sh
+│                   bench_scaling.sh aggregate_results.py fit_cost.py hnswlib_ref.py brute_ref.py
+│                   durability: crash_loop.sh   verification: check.sh reproduce.sh check_repro.py
+│                   arxiv/ (select_subset.py embed.py gt.py ask.py)
+├── results/        day13/ final/<date>/ param_sweep/ scaling/ reference/   # committed
+├── data/           (gitignored; SIFT, derived attributes and ground truth)
+├── docs/           wal_format.md snapshot_format.md DESIGN.md DURABILITY.md METHODOLOGY.md
+│   │               GATES.md FR_TABLE.md INTERVIEW_PREP.md DEMO_VIDEO.md data.md ...
+│   └── adr/        0001-local-first-development.md ... 0012-metrics-and-cosine-storage.md (README.md = index)
+└── .github/workflows/ci.yml
 
 CMake presets: debug , release ( -O3 -g -fno-omit-frame-pointer ), asan
 (ASan+UBSan), tsan , bench (release + LTO). Put the AVX2 file in its own target with -

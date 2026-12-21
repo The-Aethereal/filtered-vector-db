@@ -6,19 +6,19 @@ Slide deck outline: `docs/SLIDES_OUTLINE.md`.
 
 ## Status of the commands (read before recording)
 
-Every command below uses a flag or binary that exists in the tree today, except where marked **[PLANNED]**.
-Before recording, re-check the marked items and either build them or cut the segment.
+Every command below uses a flag or binary that exists in the tree (flags checked against the argument parsers in `tools/`). The only segment that cannot be recorded yet is the paper-search demo, which needs the arXiv data (`docs/arxiv_dataset.md`).
 
 | Segment | Tool | Status |
 |---|---|---|
 | Build and tests | `cmake --preset release`, `cmake --build --preset release`, `ctest --preset release` | exists (CMakePresets.json) |
 | Fetch data | `./scripts/fetch_sift.sh` | exists (`DATA_DIR` env var) |
-| Recall vs brute force | `graph_diag --dataset sift100k ... --out` | exists; the hnswlib comparison is **[PLANNED]** as a run of `scripts/hnswlib_ref.py` on SIFT100k (the script header documents only `--synthetic`) |
-| Filter strategies and knee | `bench_filtered --regime indep --t ... --strategy ...` | exists; the `--components` / directed-reachability plot is **[PLANNED]** (not in `graph_diag` flag parser yet) |
-| Crash test (kill -9) | crash harness | **[PLANNED]**: `docs/roadmap/howto/crash-harness.md` describes it, no `crash_child` in the tree yet |
+| Recall vs brute force | `graph_diag --dataset sift100k ... --out`, `scripts/hnswlib_ref.py --dataset sift100k ...` | exists (needs `pip install hnswlib`; referee only) |
+| Filter strategies and knee | `bench_filtered --regime indep --t ... --strategy ...`, `graph_diag --components` | exists |
+| Crash test (kill -9) | `crash_harness`, `scripts/crash_loop.sh` | exists (exit 0 = PASS) |
 | Durability gate | `gate1 --dataset sift100k --sync every` | exists (exit 0 = PASS) |
 | Snapshot load time | `graph_diag --dataset sift1m --load-snapshot <file>` | exists |
-| Paper-search demo | `scripts/paper_search.py` calling `vecdb_cli search` | **[PLANNED]**: neither `vecdb_cli` nor `paper_search.py` is in the tree yet |
+| CLI | `vecdb load-fvecs`, `vecdb search --filter ... --strategy auto` | exists |
+| Paper-search demo | `paper_search` (C++), `scripts/arxiv/ask.py` | code exists; **needs the arXiv data** (download, select, embed): not done yet. Cut the segment or record it only after the data exists |
 
 ## Timeline
 
@@ -70,13 +70,13 @@ ctest --preset release --output-on-failure
 **Commands:**
 
 ```bash
-./build/release/graph_diag --dataset sift100k --M 16 --efc 100 \
+./build/release/graph_diag --dataset sift100k --M 16 --efc 200 \
   --ef 10,50,100,200 --queries 1000 --k 10 --out results/graph_diag_sift100k.json
-# [PLANNED] same M and efC in hnswlib, same queries:
-python3 scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 100 --ef 10,50,100,200
+# same M and efC in hnswlib, same queries:
+python3 scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 200 --ef 10,50,100,200
 ```
 
-**Viewer should see:** the level histogram, the mean and max degree on level 0, and one recall@10 line per `ef`. The point to land: our recall@10 at each `ef` matches the hnswlib row within noise. Put the two numbers side by side on the screen; do not say "close" without the numbers.
+**Viewer should see:** the level histogram, the mean and max degree on level 0, and one recall@10 line per `ef`. The point to land: our recall@10 at ef=100 is 0.9958, identical to hnswlib at the same M and efC (use efC 200, the project default; run both sides with the same value). Put the two numbers side by side on the screen; do not say "close" without the numbers.
 
 ### 2:00–2:40 Filter strategies and the percolation knee (A)
 
@@ -92,7 +92,15 @@ python3 scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 100 --ef 10,50,10
 
 **Then:** slide 7 with the recall-vs-selectivity plot. Point at the knee: below about 1/d-bar selectivity, strict traversal collapses because the matching nodes split into small components. Say that 1/d-bar is a rough guide, not a law. The planner falls back to pre-filter when the permissive budget is hit; mark budget-hit points on the plot.
 
-**[PLANNED] Viewer should see:** the components plot from `graph_diag --components`. Until that flag exists, show the knee from the `bench_filtered` sweep only and say so on the slide.
+**Then, the percolation numbers:**
+
+```bash
+./build/release/graph_diag --dataset sift100k --components --regime indep --t 1,10,100,500 --M 16 --efc 200
+```
+
+**Viewer should see:** components, largest-component share and directed reachability per selectivity. Land the numbers from the README table (d-bar = 19.75; at 10 % the largest component is 81 %, reachable from the entry 52 %, strict recall 0.59).
+
+Optional, to show the planner: `vecdb search --dir /tmp/db --query-file data/sift/sift_query.fvecs --row 0 --k 10 --filter "category = 3 AND day BETWEEN 0 AND 89" --strategy auto` after a `vecdb load-fvecs` (see the README CLI block).
 
 ### 2:40–3:00 Handoff and durability model (B)
 
@@ -104,23 +112,30 @@ python3 scripts/hnswlib_ref.py --dataset sift100k --M 16 --efc 100 --ef 10,50,10
 
 **Setup:** a temp directory on local disk, not `/mnt/c`.
 
-**Commands:** **[PLANNED]** the crash harness from `docs/roadmap/howto/crash-harness.md`. The name of the entry point is not fixed yet; use the name the repo has on demo day. The harness does, in order:
+**Commands:**
+
+```bash
+./build/release/crash_harness --runs 20 --dim 16 --seed 1 --dir /tmp/crashdemo --max-ms 2000 --min-ms 50
+# full evidence run (500 at dim 16 + 20 at dim 128): scripts/crash_loop.sh
+```
+
+The harness does, in order:
 
 1. starts a child that inserts vectors with deterministic ids and prints each acked id,
 2. sends SIGKILL after a random 50 to 2000 ms,
 3. reopens the database and checks every acked id is present with the exact vector,
 4. runs a search and one more insert, then kills again.
 
-**Viewer should see:** the summary line `acked=<N> lost=0 extra<=1`. Say out loud: passing kill -9 tests does not prove fsync placement. The power-loss test with FaultInjectionEnv does that, and we removed one `Sync()` to show it fails.
+**Viewer should see:** the summary line `crash_harness: runs=20 ... violations=0 ... -> PASS`. Quote the README numbers for the full run: 500 + 20 runs, 114,131 acked ops, 0 lost, 0 phantom. Say out loud: passing kill -9 tests does not prove fsync placement. The power-loss loop over FaultInjectionEnv does that (1,000 runs x 2 sync policies, 0 violations; `./build/release/powerloss_loop`, flags in `tools/powerloss_loop.cc`).
 
-**Fallback if the harness is not ready:** run the existing `gate1` durability check (reopen without checkpoint, identical ids and order):
+**Optional second check:** the `gate1` durability check (reopen without checkpoint, identical ids and order):
 
 ```bash
 ./build/release/gate1 --dataset sift100k --dir /tmp/gate1db --queries 1000 --sync every
 echo "exit=$?"   # 0 = PASS
 ```
 
-Viewer should see `PASS` and `exit=0`. Say that this is a replay check, not a crash check, and that the kill -9 run is the next step.
+Viewer should see `PASS` and `exit=0`. Say that this is a replay check (reopen without a checkpoint gives identical results), complementary to the kill -9 run.
 
 ### 3:40–4:00 Snapshot load time (B)
 
@@ -139,15 +154,17 @@ ls -lh /tmp/snaps            # note the snap-<lsn>.bin file name
 
 ### 4:00–4:20 Paper-search demo (A)
 
-**Commands [PLANNED]:**
+**Needs the arXiv data first** (`docs/arxiv_dataset.md`: download, `scripts/arxiv/select_subset.py`, `embed.py`, then `paper_search --build`). Do not record this segment until that exists.
+
+**Commands:**
 
 ```bash
-python3 scripts/paper_search.py "graph neural networks for molecules"                       # unfiltered
-python3 scripts/paper_search.py "graph neural networks for molecules" \
-  --filter "category IN {cs.LG} AND year >= 2020"                                          # filtered
+build/release/paper_search --build --data data/arxiv/d100k --db /tmp/papersdb --attrs category,year --metric cosine
+python3 scripts/arxiv/ask.py "graph neural networks for molecules" --db /tmp/papersdb --data data/arxiv/d100k \
+  --filter "category=cs.LG year>=2020"        # prints unfiltered and filtered results (compare mode is the default)
 ```
 
-**Viewer should see:** the same query twice. Titles change in the filtered run; the printed line names the strategy the planner chose. Filtered results are all from 2020 or later and in cs.LG.
+**Viewer should see:** the same query twice. Titles change in the filtered run; the output prints the requested strategy and the search statistics (VecDB does not expose the strategy the planner picked). Filtered results are all from 2020 or later and in cs.LG.
 
 ### 4:20–4:30 Closing (A and B together)
 

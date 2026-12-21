@@ -12,8 +12,8 @@ the full history.
 
 ## [Unreleased]
 
-Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`). Version string in `include/vecdb/version.h`
-is still `0.1.0`.
+Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`; tag, demo video and submission are still open).
+Version string in `include/vecdb/version.h` is still `0.1.0`.
 
 ### Added
 
@@ -39,6 +39,30 @@ is still `0.1.0`.
 - **Day 9:** `Checkpoint`, snapshot retention, and recovery from the newest valid snapshot with
   fallback to older ones. `graph_diag --components` (union-find, average degree, directed
   reachability) and a sweep script.
+- **Day 10:** AVX2+FMA kernels for L2, dot and cosine (9-10x the scalar kernel at d = 128 and 960).
+  Kill -9 crash harness (`tools/crash_harness.cc`, `scripts/crash_loop.sh`) and the power-loss
+  loop over `FaultInjectionEnv` (`tools/powerloss_loop.cc`): 500 + 20 kill -9 runs and 1,000 x 2
+  power-loss runs, 0 violations.
+- **Day 11:** Runtime SIMD dispatch (`VECDB_SIMD=scalar` override), NEON kernels for aarch64, inner
+  product and cosine metrics end to end. End-to-end SIFT100k build 20.9 -> 13.9 s, QPS @ ef=100
+  7,354 -> 9,612.
+- **Day 12:** `vecdb` CLI (`create`, `insert`, `load-fvecs`/`build`, `search`, `delete`,
+  `checkpoint`, `compact`, `stats`) with a filter-expression parser. `gate2` tool and
+  `docs/GATES.md`. Gate 2 PASS on SIFT100k.
+- **Day 13:** Writer mutex plus shared state lock with a writer-priority turnstile; deletes and
+  `Compact()`; Day 13 sweep of 5 strategies x 3 regimes (`scripts/sweep_day13.sh`,
+  `results/day13/`); parameter sweep (`results/param_sweep/`); `bench_threads` and `bench_sync`.
+- **Day 14-15:** Planner v1 and `Strategy::Auto`, measured cost table (`fit_cost.py`), then
+  planner v2 with a zero-distance-computation local probe, cached mean degree and a calibrated Pre
+  cutoff (within 1.25x of the best fixed strategy at all 15 SIFT100k points).
+- **Day 16:** Final benchmarks on SIFT100k and SIFT1M (`results/final/2026-12-20/`, 2,340 points),
+  `final_bench.sh`, hnswlib and brute-force references, 1k-1M scaling table, README filled from
+  the results. C API and ctypes Python wrapper. Snapshot corruption fuzz and WAL reader fuzz.
+- **Day 17:** Gate 3 (`scripts/reproduce.sh`, `results/reference/`): reproduced on the same
+  machine, recall delta 0.0000 on 6 points. arXiv embedding pipeline (`scripts/arxiv/`) and the
+  `paper_search` demo tool (corpus not downloaded yet). MIT licence.
+- **Docs:** METHODOLOGY, DURABILITY, DESIGN, ADRs 0002-0012, FR table, interview prep, demo script,
+  integration report.
 
 ### Changed
 
@@ -46,9 +70,22 @@ is still `0.1.0`.
 - **Day 4:** WAL format constant `kMaxAttrs` is fixed in the spec, and an invalid record is treated
   as corruption.
 
+- **Day 12-16:** Permissive search that hits its budget now falls back to Pre-filter (Gate 2
+  recall at s = 1 % went 0.77 -> 1.00).
+- **Day 16:** Per-query filter bitset built with `roaring_bitmap_to_bitset` instead of element by
+  element (was O(|S|), up to 4 ms/query at s = 100 % on SIFT1M; graph strategies up to 25x faster);
+  planner skips the local probe when s is high; probe capped at 256 checks.
+
 ### Fixed
 
-- None recorded in this range.
+- Planner v1 chose from global selectivity only and was up to 10.6x slower than the best strategy
+  on correlated and anti-correlated filters (fixed by planner v2).
+- Writer starvation: `std::shared_mutex` prefers readers on glibc; added a writer-priority
+  turnstile and paced the checkpointer in `ConcurrencyTest`.
+- Truncating a torn WAL tail was not fsynced, so a second crash could bring the torn bytes back;
+  `FaultInjectionEnv` now models truncate durability. Also: untrusted Roaring loads are validated,
+  an empty newest WAL segment counts as clean, directory lock and clean-close sync added.
+- SIFT1M recall 0.952 in an early log came from a stale simple-selection binary; correct value 0.981.
 
 ### Security
 

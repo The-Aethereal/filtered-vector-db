@@ -5,14 +5,27 @@ out loud, then compare. Answers are short on purpose; in a real interview add on
 or file name, then stop and let them ask.
 
 **Numbers policy.** Say only numbers you have measured and can point to. Marked **[measured]**
-below = already in `docs/status/A.md` or `docs/profiling/day06.md`. Marked **[fill]** = expected
-from the roadmap or the tooling, but check `results/` and the final README before you say it. If
-you do not remember a number, say "about" and give the order of magnitude, never invent one.
+below = backed by a file in the repo (README, `results/`, `docs/status/`, `docs/DURABILITY.md`); all
+former **[fill]** placeholders have been replaced by final numbers. Genuinely open items (demo video, paper-search data) are not covered here. Check the README before you say a number. If you do not remember one, say "about"
+and give the order of magnitude, never invent one.
 
-Measured so far: SIFT100k, M=16, efC=200: recall@10 = **0.9958 @ ef=100, equal to hnswlib**; mean
-level-0 degree d̄0 = **19.75** (below M0 = 32 because of the heuristic); SIFT1M recall 0.981 @
-ef=100; perf on the i9-13900H laptop (WSL2): **`l2_sq_scalar` = 80.25 % of time** (90 % of
-instructions in callgrind); `search_layer` 18.3 %.
+Headline numbers (i9-13900H laptop, WSL2, GCC 13.3, AVX2, one pinned core; README and
+`results/final/2026-12-20/summary.md`):
+- SIFT100k, M=16, efC=200: recall@10 **0.9958 @ ef=100, equal to hnswlib**; mean level-0 degree
+  d̄0 = **19.75** (below M0 = 32 because of the heuristic). SIFT1M: **0.981 @ ef=100**.
+- Unfiltered graph vs brute force at recall ≥ 0.95: **77×** (SIFT100k), **175×** (SIFT1M).
+- Planner (`auto`): within **0.75–0.98** of the best fixed strategy on SIFT1M, up to **152×** brute
+  force; planner v1 had been up to 10.6× off.
+- Percolation (SIFT100k): at s = 10 % the largest component holds 81 % of nodes, 52 % is reachable
+  from the entry, strict recall 0.59. Correlated, 10 %: strict 5,860 QPS on SIFT1M = 44× pre-filter.
+  Anti-correlated 10–50 %: everything degrades to scan speed.
+- Durability: `kill -9` 500 runs @dim 16 + 20 @dim 128, 114,131 acked ops, 0 lost, 0 phantom;
+  power loss 1,000 × 2 sync policies, 0 violations; Gates 0–3 PASS.
+- Sync: EveryRecord 449 ins/s, EveryN(32) 8,184, None 15,069. Threads 1/2/4/8: 11.0k / 21.4k /
+  36.5k / 46.0k QPS. SIMD kernels 9–10×, end to end build 20.9 → 13.9 s, QPS 7,354 → 9,612.
+- Snapshot SIFT1M (627 MiB) loads in 1.6 s, peak RSS 1.05× the file.
+- Profile before SIMD: **`l2_sq_scalar` = 80.25 % of time** (90 % of instructions in callgrind);
+  `search_layer` 18.3 %.
 
 Contents: 1 HNSW and ANN · 2 Filtered search and percolation · 3 Roaring bitmaps · 4 WAL,
 durability, fsync · 5 Snapshots and recovery · 6 Concurrency · 7 SIMD and profiling · 8 Testing and
@@ -80,7 +93,8 @@ would cost O(n) clearing or hashing per query.
 **Q10. Recall 0.981 on SIFT1M vs 0.9958 on SIFT100k: why lower?**
 Same ef over 10× more points means harder search (more candidates compete per hop, longer paths).
 Recall at fixed ef falls with n; you buy it back with higher ef, which costs DCs. Always compare at
-equal recall, not equal ef.
+equal recall, not equal ef. (An early 0.952 for SIFT1M in an old log was a stale simple-selection
+binary; the correct, reproduced value is 0.981.)
 
 ---
 
@@ -105,8 +119,12 @@ which ~s·d̄ pass. When s·d̄ drops below about 1, the induced graph shatters 
 (a random graph's percolation threshold: no giant component), so the search starts in an "island"
 and cannot reach the true neighbours. Knee ≈ s ≈ 1/d̄; with d̄0 = 19.75 that predicts around
 5 %. An order-of-magnitude guide, not a law: HNSW graphs are not random graphs (clustered,
-heuristic-pruned, directed). Synthetic test showed strict recall 0.35 at 10 % and ≥ 0.9 at 30 %
-(`docs/status/A.md`); on SIFT, check the `graph_diag --components` output **[fill]**.
+heuristic-pruned, directed). Measured on SIFT100k with `graph_diag --components` (independent filter, d̄ = 19.75): s = 1 %
+gives 894 components and 0.5 % in the largest; s = 10 % (d̄·s ≈ 2) has one giant component
+holding 81 %, 52 % reachable from the entry, strict recall 0.59; s = 50 % has 99.95 % in the giant
+component and strict recall 0.96. So the knee is where predicted, near s ≈ 5 %. Correlated filters
+stay connected far below it (passing degree 4.6–12.7), which is why strict is the right choice
+there.
 
 **Q14. What do you do when strict returns fewer than k results?**
 `search_filtered` falls back to Pre if the result has fewer than min(k, |S|) items and sets
@@ -125,13 +143,16 @@ high s but needs ef' ~ k/s, which blows up as s falls.
 
 **Q17. How does ACORN fix this, and did you do it?**
 ACORN builds a denser graph (larger M, expanded neighbourhoods, 2-hop expansion) so the
-passing-induced subgraph stays connected at lower s. We did not implement it; we chose
-strategy selection per query with a planner instead (cut/extension candidate, see
-`docs/roadmap/risks-and-cuts.md`).
+passing-induced subgraph stays connected at lower s. We did not implement it (it is in the README's next
+steps); we chose strategy selection per query with a planner instead. Planner v2 uses exact |S|, the
+mean degree d̄ and a zero-distance-computation probe of the query's neighbourhood; it is within
+0.75–0.98 of the best fixed strategy on SIFT1M. Planner v1 used global selectivity only and was up
+to 10.6× off on correlated and anti-correlated filters: the probe fixed that.
 
 **Q18. How would the planner estimate selectivity without exact bitmaps?**
 Exact bitmaps are cheap here (Roaring cardinality of AND/OR is fast), which is why we use exact
-|S| for single-attribute and conjunctions of bitmaps. Without them: histograms per attribute or
+|S|. But exact global |S| is not enough: correlation between filter and query decides whether the
+neighbourhood passes, hence the local probe in planner v2. Without bitmaps: histograms per attribute or
 sampling. Both fail under correlated attributes (independence assumption multiplies marginals);
 fix by sampling the joint or exact bitmap ops. Avoid overfitting the cost model by fitting
 thresholds on one dataset: validate on a held-out dataset/filters.
@@ -139,7 +160,7 @@ thresholds on one dataset: validate on a held-out dataset/filters.
 **Q19. How do deletes interact with filtering?**
 Deletes are tombstones: pass = filter AND NOT tombstones. Deleted nodes stay in the graph as stepping
 stones. Lots of deletes damage connectivity the same way a low-selectivity filter does, so
-`Compact()` rebuilds the index without tombstones.
+`Compact()` rebuilds the index without tombstones (it blocks writes during the rebuild).
 
 ---
 
@@ -167,7 +188,10 @@ and iterating in key order makes output deterministic.
 
 **Q24. How do you use the bitmap inside the traversal?**
 `Pred` is a template on `HnswIndex::search`; strict/permissive call `passing.contains(node)`.
-Template so the predicate inlines and there is no `std::function` call per node.
+Template so the predicate inlines and there is no `std::function` call per node. Lesson from
+measurement: building the per-query bitset element by element was O(|S|), up to 4 ms/query at
+s = 100 % on SIFT1M, more than the search; bulk `roaring_bitmap_to_bitset` made graph strategies up
+to 25× faster, and Post needs no bitset at all.
 
 **Q25. How would you handle range filters (price < 100)?**
 Equality bitmaps do not cover ranges. Options: bit-sliced indexes, a sorted column with binary
@@ -266,17 +290,21 @@ distances to the original.
 **Q41. How long does recovery take, and how would you speed it up?**
 Snapshot load is mostly sequential read; WAL replay re-inserts into HNSW, which is the expensive part
 (build cost per record). Checkpoint more often (bounded WAL), or store graph edges in the WAL.
-**[fill]** the measured numbers.
+Measured: the SIFT1M snapshot (627 MiB) loads in 1.6 s with peak RSS 1.05× the file; replaying 100k
+inserts took 16.2 s in the Gate 3 run (34.6 s in the first Gate 1 run, before SIMD).
 
 ---
 
 ## 6. Concurrency
 
 **Q42. What is the locking design?**
-Today (v0): one `std::mutex` serializes Insert, Remove, Search, Checkpoint (`src/db/db.cc`).
-Planned Day 13: a `writer_mutex` (one writer at a time) taken first, then a `shared_mutex` that
-searches take shared and the apply step takes exclusive. Fixed lock order writer_mutex then shared
-avoids deadlock.
+A `writer_mutex` (one writer at a time) is taken first, then a `shared_mutex` (`state_mutex`) that
+searches take shared and the apply step takes exclusive (`src/db/db.cc`). The WAL append + fsync
+happens without the shared lock, so readers run during the slow part. Fixed lock order
+writer_mutex then state lock avoids deadlock. glibc's `shared_mutex` prefers readers, so continuous
+searches starved inserts and checkpoints; we added a writer-priority turnstile (a mutex that waiting
+writers hold and new readers pass through first). Read-only scaling at ef=100: 1/2/4/8 threads
+11.0k / 21.4k / 36.5k / 46.0k QPS (4.2× at 8 on the i9's mixed P/E cores).
 
 **Q43. Why must Checkpoint take the writer mutex first?**
 So no write is logged-but-unapplied (or applied-but-unlogged) while the snapshot is read:
@@ -289,13 +317,17 @@ HNSW insert mutates neighbour lists of many nodes (back-links, shrink), the WAL 
 many readers. Scaling writes would need per-node locks (like hnswlib) and a defined order.
 
 **Q45. How do you allow readers during snapshotting?**
-Not done. Options: hold shared lock while serialising (blocks writers only), copy-on-write /
-fork-style snapshot, or make the structure versioned. For v1 the stall is acceptable and
+Not done: Checkpoint (and `Compact`) take the exclusive state lock, so searches stall while a
+snapshot is written. Options: hold only the shared lock while serialising (blocks writers only),
+copy-on-write / fork-style snapshot, or a versioned structure. For v1 the stall is acceptable and
 documented.
 
 **Q46. How did you test it?**
-TSan preset (`VECDB_SANITIZE=thread`, `CMakePresets.json`) with concurrent search + insert tests
-**[fill: the race TSan found, if one was found; do not claim one if none was]**.
+TSan preset (`CMakePresets.json`) on `ConcurrencyTest` (readers while a writer inserts, removes and
+checkpoints) plus the db, checkpoint and compaction tests: the tsan subset passed 25/25 and no data
+race was reported (do not claim TSan found one). The concurrency bug we did find was reader
+starvation of writers (a test hang on a slow-fsync disk), fixed with the turnstile and by pacing the
+checkpointer in the test.
 
 ---
 
@@ -304,10 +336,11 @@ TSan preset (`VECDB_SANITIZE=thread`, `CMakePresets.json`) with concurrent searc
 **Q47. What did the profile show, and what did you do?**
 perf on SIFT100k (build + 1000 searches): `l2_sq_scalar` 80.25 % of time, `search_layer` 18.3 %
 (`docs/profiling/day06.md`). Callgrind: 90 % of instructions in the scalar distance. So distances
-were the lever: AVX2/FMA kernels (`src/distance/`), runtime dispatch with `__builtin_cpu_supports`.
-Amdahl: if 80 % is sped up by 10×, the whole is bounded at ~1/(0.2 + 0.08) ≈ 3.6×; hence the
-end-to-end speedup is far lower than kernel speedup. Kernel micro-benchmark speedup 9–10× vs end-to-end
-**[fill: measure]**.
+were the lever: AVX2/FMA kernels (`src/distance/`), runtime dispatch (`detect_simd`; NEON on aarch64;
+`VECDB_SIMD=scalar` forces scalar). Amdahl: if 80 % is sped up by 10×, the whole is bounded at
+~1/(0.2 + 0.08) ≈ 3.6×. Measured: kernels 9–10× the scalar kernel, but end to end build
+20.9 → 13.9 s (1.5×) and QPS @ ef=100 7,354 → 9,612 (1.3×) with identical recall: after SIMD,
+search is memory-bound (random neighbour-list and vector loads).
 
 **Q48. Why doesn't the compiler vectorise the scalar loop?**
 Floating-point addition is not associative; without `-ffast-math` the compiler must keep the
@@ -317,12 +350,14 @@ uses several independent accumulators.
 **Q49. Why 4 accumulators?**
 FMA latency (~4 cycles) × throughput (2/cycle) means ~8 independent chains hide latency; with one
 accumulator you are latency-bound. 4 vectors × 8 floats = 32 floats per loop, covering SIFT's 128
-dims in 4 iterations. The exact count was tuned/measured **[fill]**.
+dims in 4 iterations. The count is 4 in `src/distance/avx2.cc`; we did not sweep other counts, so say it was chosen from
+the latency argument, not tuned.
 
 **Q50. Why does SIMD help more on GIST (960-d) than SIFT (128-d)?**
 Longer vectors amortise the loop and horizontal-reduction overhead, and the work is more
 compute-bound; at 128-d memory latency of random neighbour loads is a larger fraction (so prefetching
-matters). Roadmap targets: ≥ 1.5× on SIFT1M, ≥ 2.5× on GIST100k.
+matters). Measured kernel speedup: L2 9.0× at d=128 and 10.3× at d=960 (`docs/profiling/day10.md`, noisy
+shared box). We did not measure end-to-end GIST100k, so do not quote one.
 
 **Q51. What is IPC telling you, and what could you not measure?**
 Distances are 80 % of time but 90 % of instructions; `search_layer` is 18 % of time but ~5 % of
@@ -343,7 +378,8 @@ Three layers: (1) unit tests of WAL writer/reader (reader-rule cases: torn tail,
 valid-CRC garbage); (2) `FaultInjectionEnv` (`src/storage/fault_env.h`): tracks synced vs unsynced
 length per file and unsynced directory ops, `SimulatePowerLoss(seed)` keeps a random prefix of
 unsynced bytes, `FailSyncAfter(n)`/`FailAppendAfter(n)` inject errors; (3) real `kill -9` runs
-**[fill: counts from final results]**. Invariant: every acknowledged write is present after
+(`tools/crash_harness.cc`: 500 runs at dim 16 + 20 at dim 128, 114,131 acked ops, 37 kills inside a
+checkpoint, 0 lost, 0 phantom; plus 1,000 × 2 sync policies of simulated power loss, 0 violations). Invariant: every acknowledged write is present after
 recovery, and nothing partial is.
 
 **Q54. What is `RecordingEnv` for?**
@@ -355,10 +391,14 @@ Against `BruteForce` (exact) for recall; s = 100 % must equal unfiltered top-10;
 force at all selectivities; strict never returns a failing node; the graph is compared with hnswlib
 on recall (`tools/hnswlib_ref.py`) as an external reference only, never in the engine.
 
-**Q56. What bugs did testing find?**
-Real example from the log: poison was triggered by a rejected record (a caller bug) as well as I/O
-failure; fixed to poison only on WAL I/O failure (commit `a5d83cd`). Have one more story ready of
-your own.
+**Q56. What bugs did testing and measurement find?**
+(1) Poison was triggered by a rejected record as well as I/O failure; fixed to poison only on WAL
+I/O failure. (2) Permissive search that hit its budget returned k poor results; "budget hit means
+fall back to Pre" took Gate 2 recall at s = 1 % from 0.77 to 1.00. (3) A code review found that
+truncating a torn WAL tail was never fsynced, so a second crash could resurrect the torn bytes; the
+fault-injection filesystem now models truncate durability. (4) `shared_mutex` reader starvation
+(see Q42). (5) The O(|S|) per-query bitset (Q24) and planner v1's global-selectivity choice (Q17),
+both found by benchmarks, not tests.
 
 ---
 
@@ -399,7 +439,7 @@ Hardware-independent cost, immune to noisy shared machines; wall-clock QPS depen
 cache. Report both, trust DCs for algorithm comparison.
 
 **Q64. How did you handle noisy hardware?**
-Repeat runs, report median and spread, pin to one thread, avoid running other jobs, record the
+Warm-up, 3 repetitions, median with spread flagged above 5 %, pinned to core 2, no other jobs, record the
 environment (`docs/env/B-laptop.md`: i9-13900H, WSL2, 7.6 GB). Be upfront: WSL2 is a noisy
 platform.
 
@@ -414,13 +454,15 @@ vector, which hurts filtered search more. Mention it before they do.
 
 **Q66. Name three things.**
 (1) Group commit and a faster recovery path (WAL replay re-builds the graph). (2) Readers during
-checkpoint (copy-on-write) and finer-grained locking. (3) A real planner trained on measured costs
-instead of fixed thresholds, plus correlated-attribute benchmarks. Also: range filters, quantisation
-(SQ8/PQ) for memory.
+checkpoint (copy-on-write) and finer-grained locking. (3) Filter-aware graph construction (ACORN) or
+filter-partitioned sub-indexes for anti-correlated workloads, which are scan-bound with one graph.
+Also: real (non-synthetic) attributes, quantisation (SQ8/PQ), a disk-resident index.
 
 **Q67. What was the most expensive mistake?**
-Have your own honest one. A good template: "We assumed X, measured Y, changed Z." Example from the
-repo: simple neighbour selection gave 0.9861 recall; adding the heuristic took it to 0.9958.
+Have your own honest one. A good template: "We assumed X, measured Y, changed Z." Examples from the
+repo: simple neighbour selection gave 0.9861 recall, the heuristic 0.9958; or: we assumed global
+selectivity was enough for the planner, measured it up to 10.6× off, and added the local probe.
+The "0.952 on SIFT1M" scare was a stale binary: record the commit with every number.
 
 ---
 
@@ -456,9 +498,10 @@ need page-based checkpointing rather than whole-graph snapshots.
 2. **"fsync returned success; are you sure?"** Hardware or virtualisation may lie, and on WSL2/VM
    disks we cannot verify. We tested logic with simulated power loss, not real power cuts.
 3. **"Recall 0.9958: recall of what?"** recall@10 vs exact brute-force ground truth, SIFT100k
-   (100k base vectors), ef=100, 1 query set; not SIFT1M (0.981) and not filtered.
-4. **"Your knee prediction is 1/d̄: is it proven?"** No. It is the random-graph percolation heuristic;
-   the measured knee will differ (HNSW is clustered, pruned, directed). We compared and report the gap.
+   (100k base vectors), ef=100, M=16, efC=200, the 1,000-query set; not SIFT1M (0.981) and not filtered.
+4. **"Your knee prediction is 1/d̄: is it proven?"** No. It is the random-graph percolation heuristic.
+   Measured on SIFT100k it landed where predicted (s = 10 %, d̄·s ≈ 2: giant component 81 %, strict
+   recall 0.59; s = 1 %: 894 components), but correlated filters break far later, so it is a guide.
 5. **"Why not just always Pre-filter?"** Cost is |S| DCs: at 50 % of 1M that is 500k DCs per query,
    far more than a graph search. Pre only wins at small |S|.
 6. **"Delete is a tombstone: isn't that a leak?"** Yes; space and connectivity degrade until
@@ -469,9 +512,10 @@ need page-based checkpointing rather than whole-graph snapshots.
    integration; hnswlib is a reference for correctness of recall only.
 9. **"A torn tail vs a flipped bit in the middle?"** Torn only at the end (EOF/zeros); anything else
    with CRC error and non-zero bytes after it is corruption: refuse to open, never skip.
-10. **"Why is SIMD only ~Nx end-to-end if the kernel is 9-10x?"** Amdahl: distances were 80 % of time
-    before; after speeding them up the rest (heaps, cache misses, visited checks) dominates. Next
-    levers: prefetch and a leaner `search_layer`.
+10. **"Why is SIMD only ~1.3-1.5x end-to-end if the kernel is 9-10x?"** Amdahl: distances were 80 % of
+    time before; after speeding them up the rest (heaps, cache misses, visited checks) dominates
+    (build 20.9 → 13.9 s, QPS 7,354 → 9,612). Neighbour-list prefetch is already in; next lever is a
+    leaner `search_layer`.
 
 ---
 
@@ -499,8 +543,7 @@ kernels with runtime dispatch. For durability we built a fault-injection file la
 power loss and failed fsyncs, and tested crash recovery with it and with real kill -9.
 
 What I'd do next: group commit, readers during checkpoint, and sharding."
-(Check every number against the final README before saying it. Add the SIMD speedup and crash-test
-counts once measured.)
+(All numbers are from the final README; re-check before saying them.)
 
 ### 5-minute pitch (structure with timings)
 1. **Hook and problem (30 s).** Filtered ANN; why it matters (RAG, e-commerce); why naive
@@ -511,12 +554,13 @@ counts once measured.)
 3. **Index (45 s).** HNSW from scratch; heuristic selection (0.9861 to 0.9958 recall, = hnswlib);
    deterministic hash-derived levels so replay is reproducible.
 4. **Filtering (75 s).** Four strategies; percolation story: d̄0 = 19.75, knee near 1/d̄ (measured
-   knee: [fill]); permissive with a budget; Pre as exact fallback; tombstones as one more filter.
+   knee: s = 10 %, d̄·s ≈ 2, giant component 81 %, strict recall 0.59); permissive with a budget; Pre as exact fallback; tombstones as one more filter.
 5. **Durability (60 s).** WAL format (CRC32C, LSN, torn tail vs corruption rule); fsync then ack;
    SyncDir; poison on fsync failure, never retry; snapshots tmp, sync, rename, sync dir; fallback to
    older snapshot.
-6. **Performance and testing (45 s).** perf: 80 % in L2; AVX2 kernels [fill: speedup]; Amdahl
-   caveat; FaultInjectionEnv; sanitizers; equal-recall benchmarking.
+6. **Performance and testing (45 s).** perf: 80 % in L2; AVX2 kernels 9-10× (end to end 1.3-1.5×); Amdahl
+   caveat; FaultInjectionEnv; kill -9 (500 + 20 runs, 0 lost); sanitizers; equal-recall
+   benchmarking; planner within 0.75-0.98 of best, up to 152× brute.
 7. **Limits and next steps (20 s).** Single writer, whole-graph snapshots, equality filters only,
    synthetic attributes; next: group commit, sharding/WAL-shipping replication.
 8. **Close (10 s).** Offer to dive into any part: "happy to go deep on the WAL reader rule or the

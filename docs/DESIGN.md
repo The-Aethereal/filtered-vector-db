@@ -1,6 +1,6 @@
 # DESIGN
 
-A filtered vector database in C++20: HNSW for approximate nearest-neighbour search, Roaring bitmaps for metadata filters, a write-ahead log plus snapshots for durability. This document explains how it is built and why. It describes the code as of Day 9; anything not implemented yet is marked **(planned)**. The frozen interfaces are in `docs/ARCHITECTURE.md`, the byte layouts in `docs/wal_format.md` and `docs/snapshot_format.md`.
+A filtered vector database in C++20: HNSW for approximate nearest-neighbour search, Roaring bitmaps for metadata filters, a write-ahead log plus snapshots for durability. This document explains how it is built and why. It describes the code as of Day 17 (all of it implemented; measured results are in the README, see Section 12). The frozen interfaces are in `docs/ARCHITECTURE.md`, the byte layouts in `docs/wal_format.md` and `docs/snapshot_format.md`.
 
 The question the project exists to answer: when a query carries a metadata filter, which of four strategies (pre-filter, post-filter, strict traversal, permissive traversal) is cheapest at a given recall, as a function of filter selectivity and of how the filter correlates with the vector space?
 
@@ -13,12 +13,12 @@ Seven modules, layered so that the index knows nothing about files and storage k
 | Module | Owns | Depends on |
 |---|---|---|
 | `core/` | `Status`/`Result`, ids, aligned allocation, RNG (splitmix64), little-endian byte helpers | none |
-| `distance/` | L2 (squared), negative dot, cosine kernels; scalar today, AVX2 + runtime dispatch **(planned, Day 10-11)** | core |
+| `distance/` | L2 (squared), negative dot, cosine kernels; scalar, AVX2+FMA and NEON kernels with runtime dispatch (`detect_simd`, `VECDB_SIMD=scalar` to force scalar) | core |
 | `index/` | `HnswIndex`, `BruteForce`, visited-list pool, `SearchStats` | core, distance |
 | `meta/` | schema, per-attribute columns, inverted Roaring bitmaps, filter AST and evaluator | core, CRoaring |
 | `storage/` | `Env` (+ `PosixEnv`, `RecordingEnv`, `FaultInjectionEnv`), CRC32C, WAL writer/reader, generic snapshot sections | core |
-| `query/` | the four filter strategies behind one signature; planner and cost model **(planned, Day 14-15)** | index, meta |
-| `db/` | `VecDB` facade: open/recover, insert, remove, search, checkpoint; compaction **(planned, Day 14)** | everything |
+| `query/` | the four filter strategies behind one signature; planner v2, zero-DC local probe and cost table | index, meta |
+| `db/` | `VecDB` facade: open/recover, insert, remove, search, checkpoint, compaction | everything |
 
 Two boundaries matter most:
 
@@ -29,13 +29,13 @@ Two boundaries matter most:
 
 `Insert`: validate (dimension, attribute ids sorted and in schema) -> reject `AlreadyExists` if the id is live -> append the WAL record -> `Sync` according to `SyncPolicy` -> apply to metadata and index -> acknowledge. The ack means "logged": recovery can always rebuild what was acknowledged. `Remove` follows the same path; an unknown or already-deleted id returns `NotFound` before anything is logged. A deleted id may be re-inserted and gets a new `NodeId`.
 
-Internally every vector is a dense `NodeId` (u32, the row in every array); the external `VecId` (u64) is mapped by `id_to_node` (live ids only) and `node_to_id` (every node, live or tombstone). Deletes are tombstones: the node leaves the `live` bitmap but stays in the graph, so graph traversal still works through it; queries mask with `live`. Reclaiming tombstones is compaction **(planned)**.
+Internally every vector is a dense `NodeId` (u32, the row in every array); the external `VecId` (u64) is mapped by `id_to_node` (live ids only) and `node_to_id` (every node, live or tombstone). Deletes are tombstones: the node leaves the `live` bitmap but stays in the graph, so graph traversal still works through it; queries mask with `live`. Tombstones are reclaimed by `Compact()`, which rebuilds the index and blocks writes for the rebuild.
 
 **Poisoning.** Any WAL `Append` or `Sync` error, or a failure applying an already-synced record, poisons the DB: every later call returns that error until reopen. A failed fsync is never retried (after a failed `fsync` the kernel may have dropped the dirty pages and a retry can succeed without the data being on disk, the "fsyncgate" problem). On reopen, recovery either truncates the torn tail or replays the record that did make it.
 
 ### 1.3 Read path
 
-`Search(q, k, filter, strategy)` evaluates the filter to a Roaring bitmap (intersected with `live`), reads exact selectivity `s = |S| / n` from the bitmap cardinality, and runs one of the four strategies (Section 5). `Strategy::Auto` is meant to be resolved by the planner **(planned)**; today the strategy argument is routed to the strategies module and `Auto` is treated as pre-filter there.
+`Search(q, k, filter, strategy)` evaluates the filter to a Roaring bitmap (intersected with `live`), reads exact selectivity `s = |S| / n` from the bitmap cardinality, and runs one of the four strategies (Section 5). `Strategy::Auto` is resolved by the planner (Section 6); an explicit strategy is routed straight to the strategies module.
 
 ### 1.4 Recovery path
 
@@ -127,15 +127,17 @@ Strict traversal moves only through passing nodes. Think of the level-0 graph, k
 
 The relevant `d̄` is the *measured* mean level-0 degree, not M0. The heuristic prunes, so `d̄ = 19.75` on SIFT100k, not 32. The prediction: the knee sits near `s ≈ 1/d̄ ≈ 5%` (with `d̄ = 32` it would have been about 3%). The practical lesson is that the knee moves with the build parameters: a pruned graph breaks earlier than an unpruned one.
 
-Two refinements, both measured by `tools/graph_diag --components` **(Day 9; results pending a real-data run)**: connected components of the passing-induced subgraph by union-find (which ignores edge direction), and **directed reachability** from the entry point (which is what a search actually follows, and therefore what predicts strict recall). Correlated filters (passing nodes cluster in vector space) break later than the independent-random model; anti-correlated ones break earlier. A small synthetic test already shows the effect: strict recall 0.35 at s = 10% on clustered data (islands), recovering to >= 0.9 at 30%.
+Two refinements, both measured by `tools/graph_diag --components` (run on SIFT100k, Section 12): connected components of the passing-induced subgraph by union-find (which ignores edge direction), and **directed reachability** from the entry point (which is what a search actually follows, and therefore what predicts strict recall). Correlated filters (passing nodes cluster in vector space) break later than the independent-random model; anti-correlated ones break earlier. A small synthetic test already shows the effect: strict recall 0.35 at s = 10% on clustered data (islands), recovering to >= 0.9 at 30%.
 
 ### 5.3 Consequence for strategies
 
-Pre-filter wins at small `s` (a few hundred to a few thousand vectors, exact and cheap). Past the knee strict traversal is cheap and accurate. Between them is the regime the project exists to measure: strict has islanded, pre is still too expensive, and permissive (which pays for visiting failing nodes but crosses islands through them) or an enlarged post-filter is the right tool. The crossover points are measured on SIFT100k with independent and correlated filters and plotted in the final results **(planned: Day 13-16 sweeps)**.
+Pre-filter wins at small `s` (a few hundred to a few thousand vectors, exact and cheap). Past the knee strict traversal is cheap and accurate. Between them is the regime the project exists to measure: strict has islanded, pre is still too expensive, and permissive (which pays for visiting failing nodes but crosses islands through them) or an enlarged post-filter is the right tool. The crossover points are measured on SIFT100k and SIFT1M with independent, correlated and anti-correlated filters (README, `results/final/2026-12-20/summary.md`).
 
 ## 6. Planner
 
-**(planned, Day 14-15.)** Planner v1: `choose(n_pass, n_total, k, recall_target)` takes the exact selectivity from the bitmap and picks a strategy and `ef` from a cost model whose constants are *measured* (distance computations per strategy against `s`), not derived from theory: the percolation knee depends on the graph and the filter correlation, and measured cost is more honest than an analytic estimate. Rough shape: Pre when `|S|` is below a threshold, traversal when `s` is above the knee, Post when the filter is permissive enough (`s` near 1), and permissive in between with its budget. Planner v2 adds a zero-distance-computation local probe (check what fraction of the entry point's neighbourhood passes, using the bitmap alone) to detect correlation that `s` alone cannot see. The strategy hook (`Strategy::Auto`, `QueryPlan`) is frozen in the interface; the implementation is not written.
+**Implemented (planner v2, `src/query/planner.{h,cc}`, `local_probe.{h,cc}`, `cost_table.*`).** Inputs: exact selectivity from the bitmap (`|S|`, `n`), the cached mean level-0 degree d̄, `k`, `ef`, and a **local probe**: a check of the query's level-0 neighbourhood against the bitmap that costs zero distance computations (capped at 256 membership checks, skipped when `s >= post_min_s`, because Post self-corrects through its Pre fallback). The probe sees correlation that global `s` cannot: with correlated filters the passing degree stays high far below `s ≈ 1/d̄`, with anti-correlated filters it is near zero. Rules in order, calibrated on the Day 13 SIFT100k sweep: Pre when `|S| <= max(k, ef*d̄)`; Post when `s >= 0.3` (most neighbours pass); Pre when the probe says the passing share near the query is under a quarter of the global `s` (anti-correlated); strict when `s_eff * d̄ >= 4` (`s_eff` is the probed local share); Pre when `|S| <= 6 * ef * d̄` (a scan is about 3.5x cheaper per vector than random graph distance computations); Post when `s >= 0.2`; otherwise permissive with budget `|S|/2`, where a budget hit falls back to Pre. Constants come from measured cost tables, not theory (the knee depends on the graph and the filter correlation).
+
+History, because it is the interesting part: **planner v1** used global selectivity only and was 3.9x to 10.6x slower than the best fixed strategy on correlated and anti-correlated filters (`results/day13/planner_fit_v1.md`). **v2** is within 1.25x of the best fixed strategy at all 15 SIFT100k points (`results/day13/planner_v2.md`) and within 0.75-0.98 of it on SIFT1M, up to 152x faster than brute force (`results/final/2026-12-20/summary.md`).
 
 ## 7. Durability
 
@@ -175,15 +177,14 @@ Write protocol: write `snap.tmp` -> `Sync` -> `Close` -> `Rename` to the final n
 
 ## 8. Concurrency
 
-**Today (Day 9):** one `std::mutex` serialises Insert, Remove, Search and Checkpoint. Correct, simple, and the baseline for the scaling plots.
+**Implemented** (ADR 0009 started with one mutex; superseded by this). Two locks with a fixed order, `writer_mutex` then the state `shared_mutex`, never the reverse.
 
-**Plan (Day 13):** two locks with a fixed order, `writer_mutex` then `shared_mutex`, never the reverse.
+* Insert/Remove: take `writer_mutex` (one writer at a time); validate; append to the WAL and fsync **without** holding the shared lock (the slow part, so readers keep running during the fsync); then take the state lock exclusively only for the in-memory apply (metadata + index); release both; ack.
+* Search: state lock shared; any number of concurrent readers.
+* Checkpoint/Compact: `writer_mutex` first, then the state lock exclusively, so they never run alongside a WAL append or rotation and never write a snapshot whose `last_lsn` includes a record not yet applied in memory.
+* **Writer-priority turnstile.** `std::shared_mutex` on glibc prefers readers: continuous searches starved inserts and checkpoints (a real hang in `ConcurrencyTest` on slow-fsync disks). An exclusive locker now holds a small `turnstile` mutex while it waits, and new readers pass through the turnstile first (`src/db/db.cc`).
 
-* Insert/Remove: take `writer_mutex` (one writer at a time); validate; append to the WAL and fsync **without** holding the shared lock (the slow part, so readers keep running during the fsync); then take `shared_mutex` exclusively only for the in-memory apply (metadata + index); release both; ack.
-* Search: `shared_mutex` shared; any number of concurrent readers.
-* Checkpoint/Compact: `writer_mutex` first, then `shared_mutex` exclusively. This ensures they never run alongside a WAL append or rotation and never write a snapshot whose `last_lsn` includes a record not yet applied in memory.
-
-Why not a lock-free or per-node-locked graph: the thesis of the project is filter strategy, not concurrent graph mutation, and a reader-writer lock is verifiable under ThreadSanitizer **(planned)**. A single writer is a stated limitation (Section 10). The read-mostly workload (search latency, throughput under N reader threads) is what is benchmarked.
+Why not a lock-free or per-node-locked graph: the thesis of the project is filter strategy, not concurrent graph mutation, and a reader-writer lock is verifiable under ThreadSanitizer (tsan subset of the tests passes, `docs/INTEGRATION_REPORT.md`). A single writer is a stated limitation (Section 10). Measured read-only scaling (SIFT100k, ef=100): 1 / 2 / 4 / 8 threads give 11.0k / 21.4k / 36.5k / 46.0k QPS.
 
 ## 9. Testing strategy
 
@@ -192,14 +193,14 @@ Why not a lock-free or per-node-locked graph: the thesis of the project is filte
 * **Reader-rule tests.** Each rule (short header, length-bit flip, valid CRC with bad content, torn record at EOF vs. followed by non-zero bytes, torn tail in an older segment, hidden higher-LSN record) has a case.
 * **Fault injection.** `FaultInjectionEnv` models power loss: per file it tracks the synced length; on `SimulatePowerLoss()` it keeps the synced bytes plus a random contiguous prefix of the rest, and reverts creates and renames whose directory was never synced. It can fail a chosen `Sync()`. Tests assert the invariant: after reopening, every record acknowledged under `EveryRecord` is present, nothing unacknowledged appears out of order, and a poisoned DB recovers on reopen.
 * **Recording Env.** Asserts the fsync ordering of WAL creation, checkpoint and retention call by call.
-* **Crash harness (planned, Day 10-12).** Run the DB in a child process, `kill -9` at random points, reopen, check the invariant; repeat hundreds of times. Together with the power-loss loop over `FaultInjectionEnv` this backs the durability claims in the README. Real power loss, disk firmware that lies about flushes and network file systems are **not** tested.
-* **Sanitizers (planned).** ASan/UBSan across the unit tests; TSan on the concurrent reader/writer test once the shared lock lands.
+* **Crash harness** (`tools/crash_harness.cc`, `scripts/crash_loop.sh`). Runs the DB in a child process, `kill -9` at random points, reopens, checks the invariant. Result: 500 runs at dim 16 + 20 at dim 128, 114,131 acked ops, 37 kills inside a checkpoint, 0 lost, 0 phantom. The power-loss loop over `FaultInjectionEnv` (`tools/powerloss_loop.cc`): 1,000 runs x 2 sync policies, 0 violations (`docs/DURABILITY.md`). Real power loss, disk firmware that lies about flushes and network file systems are **not** tested.
+* **Sanitizers.** ASan/UBSan across the unit tests; TSan on the concurrency, db, checkpoint and compaction tests (213 tests green on gcc debug, gcc asan, clang debug, release; tsan subset 25/25, `docs/INTEGRATION_REPORT.md`).
 
 ## 10. Limitations
 
 * No neighbour repair: deleting a node leaves a tombstone in the graph; heavy deletion degrades connectivity until compaction.
-* Compaction **(planned)** rebuilds the index and blocks the DB for the whole rebuild.
-* A single writer; readers are concurrent only after the Day 13 lock split.
+* Compaction (`Compact()`) rebuilds the index and blocks the DB for the whole rebuild.
+* A single writer; readers run concurrently with it (Section 8).
 * No quantization; everything is in memory at 4*D bytes per vector (no mmap, no disk-resident index such as DiskANN: it would complicate recovery and defeat the point, which is measuring filters).
 * Filter attributes are integers (bucketed ranges); no free-text or float filters.
 * The index construction is filter-unaware (no ACORN-style construction); traversal quality under restrictive filters is limited by the graph's connectivity, which is exactly what the percolation analysis quantifies.
@@ -207,3 +208,12 @@ Why not a lock-free or per-node-locked graph: the thesis of the project is filte
 ## 11. Tooling note
 
 The engine contains no third-party ANN code: HNSW, distance kernels, WAL and snapshots are written from scratch, with CRoaring as the only dependency (ADR 0004). hnswlib and FAISS-style libraries are used only as external reference points in benchmark scripts. Pretrained embedding models are allowed by the VectorForge rules and are used only to produce demo data.
+
+## 12. Results
+
+Measured on one laptop (i9-13900H, WSL2, GCC 13.3, AVX2, one pinned core); numbers and tables live in the README, not here, so they cannot drift:
+
+* Headline chart and filtered-search table (SIFT1M, independent / correlated / anti-correlated): README "The chart" and "Results and findings"; full data in `results/final/2026-12-20/summary.md`.
+* Percolation table (SIFT100k, d̄ = 19.75): README, produced by `graph_diag --components`.
+* Planner v2 vs best fixed strategy: `results/day13/planner_v2.md`. Scaling 1k to 1M: `results/scaling/scaling.md`. M / efC sweep: `results/param_sweep/param_sweep.md`.
+* Durability: `docs/DURABILITY.md`. Gates 0-3: `docs/GATES.md`.
