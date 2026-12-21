@@ -2,7 +2,8 @@
 // |S| (exact, from the bitmap), n, the mean level-0 degree d, and optionally local_s, the passing
 // share near the query from the zero-DC local probe (query/local_probe.h). Rules, in order:
 //   |S| <= max(k, ef*d)                       -> Pre   (a graph walk costs ~ef*d DCs anyway)
-//   s >= post_min_s and local_s >= s/2         -> Post  (most neighbours pass)
+//   s >= post_min_s (search_filtered skips the probe here; Post falls back to Pre if starved)
+//                                              -> Post  (most neighbours pass)
 //   local_s < anti_ratio * s   (anti-corr.)    -> Pre   (the graph near q has no passing nodes)
 //   s_eff * d >= strict_min_sd                 -> TraverseStrict (s_eff = local_s if probed, else
 //   s) |S| <= pre_scan_factor * ef * d            -> Pre   (a sequential scan is ~3.5x cheaper per

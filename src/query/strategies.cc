@@ -70,7 +70,11 @@ std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const fl
     cfg.alpha = alpha;
     const Planner planner(idx.mean_degree0(), cfg);  // cached: no per-query sampling
     double local_s = -1.0;
-    if (!planner.PreWithoutProbe(card, k, ef)) {
+    // No probe when |S| is tiny (Pre anyway) or s >= post_min_s (Post anyway: if the filter is
+    // anti-correlated, Post falls back to Pre by itself; SIFT100k anti s=50%: Post 446 QPS vs
+    // Pre 456). The probe cost ~20 us/query there for nothing (Auto at 0.63-0.84 of Post).
+    const double s_global = static_cast<double>(card) / static_cast<double>(idx.size());
+    if (!planner.PreWithoutProbe(card, k, ef) && s_global < cfg.post_min_s) {
       // Zero-DC probe of q's level-0 neighbourhood (its descent DCs count as search work).
       const LocalProbe lp = probe_local(idx, q, passing, 2);
       if (st) st->dist_comps += lp.descent_dist_comps;
