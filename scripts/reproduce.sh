@@ -6,7 +6,7 @@
 #   ./scripts/reproduce.sh --skip-data  reuse existing data/ and data/derived (skip fetch + derived data)
 #
 # Env: DATASET (default sift100k)  QUERIES (default 200)  BUILD_DIR (default build/release)
-#      OUT (default results/repro/<date>_<commit>)  DATA_DIR (passed to fetch_sift.sh)
+#      REPRO_OUT (default results/repro/<date>_<commit>)  DATA_DIR (passed to fetch_sift.sh)
 # Steps: env report, fetch, derived data, release build, Gate 0, Gate 1, reduced benchmark, compare.
 # Exit: 0 reproduced, non-zero on the first failing step (Gate 0 / Gate 1 failures stop the run).
 set -euo pipefail
@@ -26,7 +26,7 @@ DATASET="${DATASET:-sift100k}"
 QUERIES="${QUERIES:-200}"
 BUILD_DIR="${BUILD_DIR:-build/release}"
 commit=$(git rev-parse --short HEAD)
-OUT="${OUT:-results/repro/$(date +%F)_${commit}}"
+OUT="${REPRO_OUT:-results/repro/$(date +%F)_${commit}}"  # not OUT: final_bench.sh users often have OUT exported
 REF=results/reference/repro_reference.json
 mkdir -p "$OUT"
 
