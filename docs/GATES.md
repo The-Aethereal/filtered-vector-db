@@ -46,9 +46,14 @@ Criteria (docs/roadmap/day-12.md):
 - If still behind: take cuts 4–7 (thread/sync mini-benchmarks, planner v2, compaction,
   anti-correlated regime) and record each in `docs/adr/0002-scope.md`.
 
-## Gate 3 — see `docs/roadmap/day-17.md`
-Criteria are defined there; fill in this section when Day 17 is reached. Cuts 8–10 (power-loss
-simulation, deletes, concurrency) are last resort only; 9 and 10 also remove VectorForge bonus points.
+## Gate 3 — reproducibility (Day 17): PASS (same machine), 2026-12-21
+One command (`scripts/reproduce.sh`) rebuilds from the commit, runs Gate 0 + Gate 1 + a reduced
+benchmark, and compares with `results/reference/repro_reference.json` (recall within ±0.005; QPS
+reported, not gated).
+- Blessed 2026-12-21 (commit b0c20e4, sift100k, 200 queries); verified the same evening:
+  Gate 0 PASS, Gate 1 PASS (100k inserts with fsync per record 462 s, replay 16.2 s, 1000 queries
+  identical), all 6 reference points recall Δ = 0.0000, QPS −16 % … +11 % → **REPRODUCED**.
+- Still worth doing: the same command on a fresh clone on A's machine (different hardware).
 
 ## Never cut
 Hand-written HNSW checked against brute force; WAL + recovery + kill -9 harness; four strategies

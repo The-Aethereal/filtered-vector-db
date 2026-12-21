@@ -2,18 +2,19 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 17 (roadmap day; see docs/PLAN.md)
+**Current day:** 19 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
 Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2026-12-20, 2,340 points), README filled from them. Auto within 0.75–0.98 of the best strategy on SIFT1M, up to 152× brute force.
 
 ## Next
-- Day 17: Gate 3 — human runs `scripts/reproduce.sh --bless` once, commits results/reference.
+- Gate 3 on A's machine from a fresh clone (optional confirmation).
 - Optional: arXiv paper-search demo data (docs/arxiv_dataset.md).
 - Day 19–20: demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag (human), VectorForge submission.
 
 ## Day checklist
+- [x] Gate 3 REPRODUCED (2026-12-21): recall Δ 0.0000 on all 6 reference points, QPS within ±16 %
 - [x] Day 13 sweep SIFT100k (results/day13): 5 strategies × indep/corr/anti × 5 s. Anti breaks traversal (permissive 30k DCs at s=10% vs Pre 10k); corr keeps strict connected (0.996 @ 7451 QPS at s=10%, 4× Pre)
 - [x] Planner v1 found wrong 3.9×/2.5×/8–10× (indep 10%, corr 1%, anti 1–10%) + per-query d̄ sampling → planner v2 (local zero-DC probe, cached d̄, Pre cutoff 6·ef·d̄ calibrated: scan ≈3.5× cheaper per vector than graph DCs); permissive budget |S|/2. Re-measured: v2 within 1.25× of the best fixed strategy at all 15 points, recall ≥ 0.993 (v1: up to 10.6× slower) — results/day13/planner_v2.md
 - [x] Threads (SIFT100k, ef=100): 1/2/4/8 → 11.0k/21.4k/36.5k/46.0k QPS (4.2× at 8; i9 P+E cores); p99 159→282 µs

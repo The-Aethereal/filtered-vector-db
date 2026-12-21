@@ -2,18 +2,19 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 17 (roadmap day; see docs/PLAN.md)
+**Current day:** 19 (roadmap day; see docs/PLAN.md)
 **Gate status:** Gate 0 PASS (2026-12-20, sift100k)
 
 ## Now
 Day 16 DONE (2026-12-21): final benchmarks on SIFT100k + SIFT1M (results/final/2026-12-20, 2,340 points), README filled from them. Auto within 0.75–0.98 of the best strategy on SIFT1M, up to 152× brute force.
 
 ## Next
-- Day 17: Gate 3 — human runs `scripts/reproduce.sh --bless` once, commits results/reference.
+- Gate 3 on A's machine from a fresh clone (optional confirmation).
 - Optional: arXiv paper-search demo data (docs/arxiv_dataset.md).
 - Day 19–20: demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag (human), VectorForge submission.
 
 ## Day checklist
+- [x] Gate 3 REPRODUCED (2026-12-21): recall Δ 0.0000 on all 6 reference points, QPS within ±16 %
 - [x] Sync cost (WSL2 ext4, dim 128, 5k inserts): EveryRecord 449 ops/s (p50 1.6 ms), EveryN(32) 8,184, None 15,069 ops/s
 - [x] Day 10 B Done-when (laptop): kill -9 500 + 20 @dim128, 0 lost / 0 phantom, 37 kills inside Checkpoint; power-loss 1000 × 2 policies, 0 violations — PASS (docs/DURABILITY.md)
 - [x] SectionWriter/Reader: header + section table + table CRC, per-section CRC; commit = snap.tmp → Sync → Close → Rename → SyncDir; reads stream into the caller's buffer (one SequentialFile, in-order; reopen for backwards)
