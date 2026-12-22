@@ -1,12 +1,55 @@
 # filtered-vector-db
 
+[![ci](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml/badge.svg)](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-blue) ![license MIT](https://img.shields.io/badge/license-MIT-green)
+
 A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap filters + WAL and
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
 right one per query.
 
-> Demo video: <!-- TODO (Day 19): public demo-video link -->
+Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence. Demo video: coming (see
+[Project status](#project-status)).
 
-Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence.
+**At a glance:** ~5.4k lines of engine C++, ~6.3k lines of tests (214 tests), ~3.5k lines of tools;
+dependencies are CRoaring (bitmaps) and GoogleTest/Google Benchmark only. Recall@10 0.9958 on SIFT100k
+(identical to hnswlib), 0.981 on SIFT1M; filtered search up to 152× brute force; 0 acknowledged
+writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
+
+**Contents:** [Project status](#project-status) · [The chart](#the-chart) ·
+[Quickstart](#quickstart) · [Architecture](#architecture) · [Durability](#durability-guarantees) ·
+[Methodology](#benchmark-methodology) · [Results](#results-and-findings) ·
+[Testing and reproducibility](#testing-and-reproducibility) · [Repository guide](#repository-guide) ·
+[Limitations](#limitations-and-next-steps)
+
+## Project status
+
+*As of 22 Dec 2026: engineering complete (roadmap days 0–18); paused until early January.*
+
+| Gate | What it checks | Result |
+|---|---|---|
+| 0 | C++ brute force == Python exact ground truth (and official SIFT1M GT) | PASS 2026-12-20 |
+| 1 | WAL replay after reopen returns identical results (100k inserts, 1,000 queries) | PASS 2026-12-20 |
+| 2 | All four strategies + planner correct on filtered queries; CI, ASan, CLI | PASS 2026-12-20 |
+| 3 | One command (`scripts/reproduce.sh`) rebuilds and reproduces the reference numbers | PASS 2026-12-21 (recall Δ 0.0000 on 6 points) |
+
+Done: hand-written HNSW, Roaring-bitmap filters with a small query language, four filtering
+strategies and a planner (v2), WAL + snapshots + crash recovery, deletes and compaction, SIMD
+(AVX2/NEON), concurrent readers, CLI, C API + Python bindings, final benchmarks on SIFT100k and
+SIFT1M, design docs and ADRs.
+
+Still to do before submission:
+
+- [ ] **Paper-search demo** (last VectorForge item): code is ready (`tools/paper_search.cc`,
+      `scripts/arxiv/`); needs the arXiv metadata download and embedding run
+      ([docs/arxiv_dataset.md](docs/arxiv_dataset.md)).
+- [ ] Demo video ([script](docs/DEMO_VIDEO.md)) and its link here.
+- [ ] Small cleanups: vector counts in `vecdb stats`; `paper_search` prints the chosen strategy;
+      metric recorded in WAL-only databases; consistent chart colours; version bump to 1.0.0.
+- [ ] Optional: Gate 3 on a second machine from a fresh clone; NEON kernels on real ARM hardware.
+- [ ] Tag `v1.0`, submit to VectorForge (by 20 Jan 2027).
+
+Resuming work: [docs/agent/HANDOFF.md](docs/agent/HANDOFF.md) (state, rules, next steps),
+[docs/status/](docs/status/) (per-person status), [CHANGELOG.md](CHANGELOG.md).
 
 ## The chart
 
@@ -184,6 +227,39 @@ global selectivity.
    "fall back to pre-filter" took Gate 2 recall at 1 % selectivity from 0.77 to 1.00.
 5. A code review found that truncating a torn WAL tail was never fsynced, so a second crash could
    resurrect the torn bytes; the fault-injection filesystem now models truncate durability.
+
+## Testing and reproducibility
+
+- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 214 unit/integration
+  tests. CI runs GCC and Clang × debug / ASan / release, a ThreadSanitizer subset for the
+  concurrency tests, and a format check on every push.
+- Differential tests against brute force and Python ground truth; WAL and snapshot fuzzing;
+  fault-injection filesystem (`FaultInjectionEnv`) for power-loss and failed-fsync cases.
+- Long-running loops (not in CI): `scripts/crash_loop.sh` (`kill -9`), `build/release/powerloss_loop`.
+- `scripts/reproduce.sh`: environment report → build → Gate 0 → Gate 1 → reduced benchmark →
+  compare with [results/reference/repro_reference.json](results/reference/repro_reference.json)
+  (recall within ±0.005). See [docs/REPRODUCE.md](docs/REPRODUCE.md).
+- Full benchmark: `scripts/final_bench.sh` (resumable; `--sift1m` for the 1M run), then
+  `scripts/aggregate_results.py` for tables and plots.
+
+## Repository guide
+
+| Where | What |
+|---|---|
+| `src/`, `include/vecdb/` | the engine (see [Architecture](#architecture)) |
+| `tools/` | `vecdb` CLI, `bench_filtered`, `graph_diag`, `gate1`/`gate2`, `crash_harness`, `powerloss_loop`, `bench_threads`, `bench_sync`, `paper_search` |
+| `tests/` | GoogleTest unit and integration tests |
+| `scripts/` | data download and derivation, ground truth, sweeps, plots, reproduce, hnswlib referee |
+| `python/` | ctypes bindings over the C API |
+| `results/` | committed benchmark outputs (`final/2026-12-20`, `day13`, `param_sweep`, `scaling`, `reference`) |
+| [docs/DESIGN.md](docs/DESIGN.md) | design write-up |
+| [docs/FR_TABLE.md](docs/FR_TABLE.md) | VectorForge requirements → code, tests, evidence |
+| [docs/GATES.md](docs/GATES.md) | gate criteria and results |
+| [docs/DURABILITY.md](docs/DURABILITY.md), [docs/wal_format.md](docs/wal_format.md), [docs/snapshot_format.md](docs/snapshot_format.md) | storage guarantees and on-disk formats |
+| [docs/METHODOLOGY.md](docs/METHODOLOGY.md) | benchmark method |
+| [docs/INTERVIEW_PREP.md](docs/INTERVIEW_PREP.md) | questions and answers about every design choice |
+| [docs/PLAN.md](docs/PLAN.md), `docs/roadmap/` | the 20-day plan |
+| [AGENTS.md](AGENTS.md) | rules for AI coding agents working on the repo |
 
 ## Design decisions
 
