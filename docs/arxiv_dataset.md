@@ -5,16 +5,19 @@ the model only produces vectors and is not part of the engine). Scripts: `script
 
 ## Steps (run from the repo root)
 
-1. **Download by hand** (no scraping): Kaggle dataset "Cornell-University/arxiv"
-   (https://www.kaggle.com/datasets/Cornell-University/arxiv), file `arxiv-metadata-oai-snapshot.json`
-   (JSON Lines, ~4 GB, ~2.5M papers; CC0). Needs a Kaggle login in the browser, or `kaggle datasets download`
-   if the human sets up the Kaggle CLI. Put it outside git, e.g. `data/arxiv/raw/`.
+1. **Download.** Two sources with the same records (CC0). Put them outside git, e.g. `data/arxiv/raw/`.
+   - No login: the Hugging Face mirror
+     [librarian-bots/arxiv-metadata-snapshot](https://huggingface.co/datasets/librarian-bots/arxiv-metadata-snapshot)
+     (11 parquet shards, 2.7 GB). Convert it with `pip install pyarrow` and
+     `python3 scripts/arxiv/parquet_to_jsonl.py --out data/arxiv/raw/arxiv.jsonl data/arxiv/raw/*.parquet`.
+   - Kaggle login: [Cornell-University/arxiv](https://www.kaggle.com/datasets/Cornell-University/arxiv), file
+     `arxiv-metadata-oai-snapshot.json` (JSON Lines, ~4 GB).
 2. **Select** (stdlib only):
-   `python3 scripts/arxiv/select_subset.py --input data/arxiv/raw/arxiv-metadata-oai-snapshot.json --out data/arxiv/d100k --n 100000 --queries 1000 --archives cs,math,stat,physics,q-bio,eess`
+   `python3 scripts/arxiv/select_subset.py --input data/arxiv/raw/arxiv.jsonl --out data/arxiv/d100k --n 100000 --queries 1000 --archives cs,math,stat,physics,q-bio,eess`
    Deterministic reservoir sample (`--seed`) of papers with a year, a title and an abstract of at least 200 chars.
    `--archives` filters on the primary category's archive (text before the dot); empty keeps everything.
    Queries are held-out papers: never in the base set.
-3. **Embed** (optional dependency, GPU recommended; the human must approve the install):
+3. **Embed** (optional dependency; a GPU is faster but not needed):
    `pip install sentence-transformers` then
    `python3 scripts/arxiv/embed.py --dir data/arxiv/d100k` (default model `all-MiniLM-L6-v2`, D=384; `--model` to change).
    Without the package the script prints this message and exits with code 2. Text = `title + ". " + abstract`.
@@ -32,10 +35,12 @@ the model only produces vectors and is not part of the engine). Scripts: `script
 | `query_attrs.ivecs` | Q x 4 | same layout for the queries |
 | `meta.tsv` | N rows | header `id arxiv_id primary year month title`, tab separated; `id` = base row; look results up here |
 | `query_meta.tsv` | Q rows | same for queries |
+| `ids.tsv`, `vocab.tsv` | | what `paper_search` reads: display titles, and names for filter values (`category=cs.LG`) |
 | `categories.json` | | `categories[i]` = name of category_id i, `clusters[i]` = name of cluster_id i, and the model name |
 | `papers.jsonl`, `selection.json` | | intermediate (full text, selection parameters) |
 | `gt/<filter>.ivecs` | Q x 10 | exact top-10 base ids by cosine, best first, `-1` pads |
 | `gt/<filter>_card.ivecs` | Q x 1 | number of base rows passing the filter |
+| `gt/filters.tsv` | | `<filter>` name and its `paper_search` filter text, for `--eval` |
 
 Filters in `gt/`: `all`; `cat<id>` for the 5 most frequent categories; `year2000`, `year2015`, `year2022`
 (year >= Y); `cat<top1>_year2022` (combined). Change with `--top-cats`, `--years`.
@@ -45,10 +50,12 @@ SIFT selectivity regimes).
 
 ## Loading into the engine
 
-Bulk-load `base.fvecs` with the cosine metric (`vecdb_cli build --metric cosine`, as the Day 17 roadmap
-says), with `attrs.ivecs` columns as metadata (category, year, month, cluster). The CLI is not in this branch;
-adapt whatever loader reads `sift_base.fvecs` + `attrs.ivecs` once it exists. Note that the engine may
-normalise itself for cosine; the vectors are already unit length so either way is fine.
+```bash
+build/release/paper_search --build --data data/arxiv/d100k --db data/arxiv/db100k   # cosine, 4 attributes
+python3 scripts/arxiv/ask.py "graph neural networks for molecules" --db data/arxiv/db100k \
+    --data data/arxiv/d100k --filter "category=cs.LG year>=2020"
+build/release/paper_search --db data/arxiv/db100k --data data/arxiv/d100k --eval    # recall@10, latency
+```
 
 ## Notes
 

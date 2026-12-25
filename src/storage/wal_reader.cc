@@ -135,7 +135,12 @@ Status WalReader::Validate(const std::string& path) {
   if (crc32c(std::span<const std::byte>(d).subspan(0, 24)) != U32(d.data() + 24)) {
     return CorruptAt(path, 24, "bad header crc");
   }
-  if (U32(d.data() + 8) != 1) return CorruptAt(path, 8, "unsupported version");
+  // Version 1 stored a u32 (high half zero); version 2 uses the high half for the metric.
+  const uint16_t version = U16(d.data() + 8), metric = U16(d.data() + 10);
+  if (version != 2 && !(version == 1 && metric == 0)) {
+    return CorruptAt(path, 8, "unsupported version");
+  }
+  if (version == 2) metric_ = metric;
   if (U32(d.data() + 12) != dim_) {
     return Status::InvalidArgument(path + ": WAL dim " + std::to_string(U32(d.data() + 12)) +
                                    " != " + std::to_string(dim_));
@@ -216,7 +221,8 @@ TailState WalReader::state() const { return state_; }
 uint64_t WalReader::valid_bytes() const { return valid_; }
 
 Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_lsn,
-                 const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out) {
+                 const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out,
+                 std::optional<uint16_t> metric) {
   *out = WalReplayResult{};
   out->last_lsn = after_lsn;
   std::vector<std::string> names;
@@ -255,6 +261,10 @@ Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_
       out->newest_tail = r.file_bytes() == 0 ? TailState::Clean : TailState::TornTail;
       out->truncated_bytes = r.file_bytes();
       break;
+    }
+    if (metric && r.metric() && *r.metric() != *metric) {
+      return Status::InvalidArgument(path + ": WAL metric " + std::to_string(*r.metric()) + " != " +
+                                     std::to_string(*metric) + " (0 = l2, 1 = ip, 2 = cosine)");
     }
     if (r.first_lsn() != name_lsn) return Status::Corruption(path + ": header lsn != file name");
     if (next == 0) {

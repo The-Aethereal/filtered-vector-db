@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# End-to-end test of the vecdb and paper_search binaries (stdlib python3 writes the input files).
+# Usage: cli_smoke.sh <vecdb> <paper_search>
+set -euo pipefail
+VECDB=$1; PAPERS=$2
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+die() { echo "FAIL: $*" >&2; exit 1; }
+want() { grep -qE -- "$1" "$2" || { cat "$2" >&2; die "expected /$1/ in the output above"; }; }
+
+# ---- vecdb: counts in stats, chosen strategy in search, metric kept ----
+"$VECDB" create --dir "$T/db" --dim 2 --attrs color --metric cosine >/dev/null
+for i in 1 2 3 4; do "$VECDB" insert --dir "$T/db" --id $i --vec "$i,1" --attr color=$((i % 2)) >/dev/null; done
+"$VECDB" delete --dir "$T/db" --id 4 >/dev/null
+"$VECDB" stats --dir "$T/db" >"$T/stats"                       # WAL only, no snapshot yet
+want '^vectors  3 live, 1 deleted \(25\.0% of 4 graph nodes\)$' "$T/stats"
+want '^metric   cosine$' "$T/stats"
+"$VECDB" compact --dir "$T/db" >/dev/null
+"$VECDB" stats --dir "$T/db" >"$T/stats"
+want '^vectors  3 live, 0 deleted' "$T/stats"
+"$VECDB" search --dir "$T/db" --vec 1,1 --k 2 --filter "color = 1" >"$T/hits" 2>"$T/err"
+[ "$(cut -f1 "$T/hits" | tr '\n' ' ')" = "1 3 " ] || die "wrong hits: $(cat "$T/hits")"
+want '^strategy=auto chosen=(pre|post|strict|permissive) ' "$T/err"
+
+# ---- paper_search on the files scripts/arxiv/{embed,gt}.py produce ----
+mkdir -p "$T/data/gt"
+python3 -I - "$T/data" <<'PY'
+import math, struct, sys
+d = sys.argv[1]
+def vecs(path, rows, fmt):
+    with open(path, "wb") as f:
+        for r in rows:
+            f.write(struct.pack("<i%d%s" % (len(r), fmt), len(r), *r))
+n = 40
+angle = [i * (i + 20) / 1000 for i in range(n)]  # growing gaps: no ties
+base = [(math.cos(x), math.sin(x), 0.0) for x in angle]
+vecs(d + "/base.fvecs", base, "f")
+vecs(d + "/query.fvecs", base[:2], "f")
+vecs(d + "/attrs.ivecs", [(i % 2, 2000 + i, 1, 0) for i in range(n)], "i")
+open(d + "/ids.tsv", "w").writelines(f"{i}\tPaper {i}\n" for i in range(n))
+open(d + "/vocab.tsv", "w").write("category\tcs.LG\t0\ncategory\tmath.ST\t1\n")
+open(d + "/gt/filters.tsv", "w").write("all\t\nodd\tcategory=math.ST year>=2011\n")
+vecs(d + "/gt/all.ivecs", [(0, 1), (1, 0)], "i")
+vecs(d + "/gt/odd.ivecs", [(11, 13), (11, 13)], "i")
+vecs(d + "/gt/all_card.ivecs", [(n,)] * 2, "i")
+vecs(d + "/gt/odd_card.ivecs", [(15,)] * 2, "i")
+PY
+"$PAPERS" --build --data "$T/data" --db "$T/papers" >/dev/null
+echo "1 0 0" | "$PAPERS" --db "$T/papers" --data "$T/data" --k 2 --stdin-query --compare \
+  --filter "category=math.ST year>=2011" >"$T/out"
+want '^strategy: (pre|post|strict|permissive) \(chosen by the planner\) \| [0-9.]+ ms' "$T/out"
+want '^ 1\. \[.*\] Paper 0 \(id 0\)$' "$T/out"                 # without the filter
+want '^ 1\. \[.*\] Paper 11 \(id 11\)$' "$T/out"               # with it
+"$PAPERS" --db "$T/papers" --data "$T/data" --k 2 --eval >"$T/eval"
+want '^\| \(none\) \| 40 \| 1\.0000 ' "$T/eval"
+want '^\| category=math.ST year>=2011 \| 15 \| 1\.0000 ' "$T/eval"
+echo "cli smoke: ok"

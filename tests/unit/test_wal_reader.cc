@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "storage/crc32c.h"
@@ -223,7 +224,47 @@ TEST_F(WalReaderTest, HeaderProblems) {
   EXPECT_EQ(std::get<std::unique_ptr<WalReader>>(r)->valid_bytes(), 0u);
 }
 
+TEST_F(WalReaderTest, HeaderVersions) {
+  const std::string p = Write(1, 1);  // no metric given: version 1
+  const auto full = Bytes(p);
+  auto r1 = Open(p);
+  ASSERT_FALSE(is_error(r1));
+  EXPECT_FALSE(std::get<std::unique_ptr<WalReader>>(r1)->metric().has_value());
+  // Version / metric halves with a correct CRC: {1, nonzero} and {3, 0} are unknown.
+  for (auto [version, metric, ok] : {std::tuple{1, 1, false}, {3, 0, false}, {2, 1, true}}) {
+    auto b = full;
+    b[8] = static_cast<char>(version);
+    b[10] = static_cast<char>(metric);
+    const uint32_t crc = crc32c(std::as_bytes(std::span<const char>(b.data(), 24)));
+    for (int i = 0; i < 4; ++i) b[24 + static_cast<size_t>(i)] = static_cast<char>(crc >> (8 * i));
+    Put(p, b);
+    EXPECT_EQ(Code(Open(p)), ok ? Status::Code::kOk : Status::Code::kCorruption)
+        << version << "/" << metric;
+  }
+}
+
 // ---- ReplayWal ----
+
+TEST_F(WalReaderTest, ReplayChecksMetricBeforeApplying) {
+  Write(1, 5);  // version 1: accepted with any metric
+  {
+    auto w = WalWriter::Create(env_.get(), dir_ + "/" + wal_segment_name(6), kDim, 6,
+                               SyncPolicy::None, uint16_t{0});
+    ASSERT_FALSE(is_error(w));
+    ASSERT_TRUE(std::get<std::unique_ptr<WalWriter>>(w)->Append(Rec(6)).ok());
+  }
+  uint64_t last = 0;
+  auto apply = [&](const WalRecord& r) {
+    last = r.lsn;
+    return Status::OK();
+  };
+  WalReplayResult res;
+  EXPECT_EQ(ReplayWal(env_.get(), dir_, kDim, 0, apply, &res, uint16_t{1}).code(),
+            Status::Code::kInvalidArgument);
+  EXPECT_EQ(last, 5u);  // nothing from the mismatching segment
+  EXPECT_TRUE(ReplayWal(env_.get(), dir_, kDim, 0, apply, &res, uint16_t{0}).ok());
+  EXPECT_EQ(last, 6u);
+}
 
 TEST_F(WalReaderTest, ReplayAcrossSegmentsTruncatesTornTailOfNewest) {
   Write(1, 20);

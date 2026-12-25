@@ -38,7 +38,8 @@ void StoreU32(std::byte* p, uint32_t v) {
 
 Result<std::unique_ptr<WalWriter>> WalWriter::Create(Env* env, const std::string& path,
                                                      uint32_t dim, uint64_t first_lsn,
-                                                     SyncPolicy policy) {
+                                                     SyncPolicy policy,
+                                                     std::optional<uint16_t> metric) {
   if (env == nullptr) return Status::InvalidArgument("WAL env is null");
   if (first_lsn < 1) return Status::InvalidArgument("WAL first_lsn must be >= 1");
 
@@ -49,7 +50,8 @@ Result<std::unique_ptr<WalWriter>> WalWriter::Create(Env* env, const std::string
   std::vector<std::byte> h;
   h.reserve(kHeaderBytes);
   for (char c : std::string("VDBWAL01")) PutU8(h, static_cast<uint8_t>(c));
-  PutU32(h, 1);  // version
+  PutU16(h, metric ? 2 : 1);      // version
+  PutU16(h, metric.value_or(0));  // v2: metric; v1: zero (the high half of its u32 version)
   PutU32(h, dim);
   PutU64(h, first_lsn);
   PutU32(h, crc32c(h));  // CRC of bytes 0..23

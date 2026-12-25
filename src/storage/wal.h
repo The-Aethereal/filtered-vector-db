@@ -36,8 +36,11 @@ struct WalRecord {
 class WalWriter {
  public:
   // Creates a new segment: header written + Synced, then SyncDir, before any record is acked.
+  // `metric` (the numeric value of vecdb::Metric) is recorded in a version 2 header; without it the
+  // segment gets a version 1 header, which has no metric.
   static Result<std::unique_ptr<WalWriter>> Create(Env*, const std::string& path, uint32_t dim,
-                                                   uint64_t first_lsn, SyncPolicy);
+                                                   uint64_t first_lsn, SyncPolicy,
+                                                   std::optional<uint16_t> metric = std::nullopt);
   Status Append(const WalRecord&);
   Status Sync();
   uint64_t last_lsn() const;  // first_lsn - 1 before any record
@@ -76,6 +79,8 @@ class WalReader {
   uint64_t first_lsn() const { return first_lsn_; }  // 0 if the header was empty/torn
   uint64_t last_lsn() const { return last_lsn_; }    // first_lsn - 1 if no records
   uint64_t file_bytes() const { return data_.size(); }
+  // Metric recorded in the header; nullopt for a version 1 segment (or an empty/torn header).
+  std::optional<uint16_t> metric() const { return metric_; }
 
  private:
   WalReader() = default;
@@ -84,6 +89,7 @@ class WalReader {
   std::vector<std::byte> data_;
   uint32_t dim_ = 0;
   uint64_t first_lsn_ = 0, last_lsn_ = 0, valid_ = 0, pos_ = 0;
+  std::optional<uint16_t> metric_;
   TailState state_ = TailState::Clean;
 };
 
@@ -107,7 +113,10 @@ struct WalReplayResult {
 // after_lsn + 1, across segments; a torn tail is allowed only in the newest segment, which is then
 // truncated to valid_bytes (or deleted if not even its header is valid) and the dir synced.
 // Anything else bad -> Status::Corruption. An error from apply is returned as is.
+// If `metric` is given, a segment that records a different one -> InvalidArgument before any of its
+// records is applied and before anything on disk changes. Version 1 segments record none: accepted.
 Status ReplayWal(Env*, const std::string& dir, uint32_t dim, uint64_t after_lsn,
-                 const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out);
+                 const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out,
+                 std::optional<uint16_t> metric = std::nullopt);
 
 }  // namespace vecdb

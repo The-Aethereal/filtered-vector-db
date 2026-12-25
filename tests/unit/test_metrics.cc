@@ -12,6 +12,8 @@
 
 #include "core/rng.h"
 #include "distance/distance.h"
+#include "storage/posix_env.h"
+#include "storage/wal.h"
 #include "vecdb/db.h"
 
 using namespace vecdb;
@@ -161,6 +163,58 @@ TEST_P(MetricsTest, ReopenKeepsMetric) {
     }
     EXPECT_GE(Recall(*db, 500), 0.8);
   }
+}
+
+// No snapshot yet: only the WAL header knows the metric. Opening with another one must fail without
+// touching the directory; the right metric then still works.
+TEST_P(MetricsTest, WalOnlyDbRefusesOtherMetric) {
+  const auto q = MakeVec(424242);
+  Hits before;
+  {
+    auto db = OpenOk(Opts());
+    ASSERT_NE(db, nullptr);
+    Fill(*db, 0, 50);
+    before = Search(*db, q);
+  }
+  auto listing = [&] {
+    std::vector<std::pair<std::string, uintmax_t>> v;
+    for (const auto& e : fs::directory_iterator(dir_ + "/db"))
+      v.emplace_back(e.path().filename().string(), e.file_size());
+    std::sort(v.begin(), v.end());
+    return v;
+  };
+  const auto files = listing();
+  for (Metric other : {Metric::L2, Metric::InnerProduct, Metric::Cosine}) {
+    if (other == GetParam()) continue;
+    Options o = Opts();
+    o.metric = other;
+    auto r = VecDB::Open(o);
+    ASSERT_TRUE(is_error(r)) << Name(other);
+    EXPECT_EQ(std::get<Status>(r).code(), Status::Code::kInvalidArgument);
+    EXPECT_EQ(listing(), files);
+  }
+  auto db = OpenOk(Opts());
+  ASSERT_NE(db, nullptr);
+  EXPECT_EQ(Search(*db, q), before);
+}
+
+// Databases written before the metric was recorded (version 1 WAL header) still open.
+TEST_P(MetricsTest, Version1WalStillOpens) {
+  fs::create_directories(dir_ + "/db");
+  auto env = NewPosixEnv();
+  {
+    auto w = WalWriter::Create(env.get(), dir_ + "/db/" + wal_segment_name(1), kDim, 1,
+                               SyncPolicy::EveryRecord);
+    ASSERT_FALSE(is_error(w));
+    ASSERT_TRUE(std::get<std::unique_ptr<WalWriter>>(w)
+                    ->Append({RecType::Insert, 1, 7, MakeVec(7), {{0, 0}}})
+                    .ok());
+  }
+  auto db = OpenOk(Opts());
+  ASSERT_NE(db, nullptr);
+  const Hits h = Search(*db, MakeVec(7));
+  ASSERT_EQ(h.size(), 1u);
+  EXPECT_EQ(h[0].first, 7u);
 }
 
 INSTANTIATE_TEST_SUITE_P(AllMetrics, MetricsTest,

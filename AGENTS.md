@@ -53,14 +53,13 @@ handoff (section 5).
 | Edit files inside the task's scope; write tests | yes |
 | Run `scripts/check.sh`, cmake, ctest, small local programs | yes |
 | `git add` + `git commit` at the end of a task | yes |
-| Add a dependency (CMake, pip) | **ask the human first** |
-| Change a public header in `include/vecdb/` or any module interface in ARCHITECTURE.md | **ask first** (the other person must approve) |
-| Change an on-disk format (WAL, snapshot) | **ask first** |
+| Add a dependency (CMake, pip); small interface or file-layout changes | yes (the agent acts as A and B since 2026-12-25) |
+| Change an on-disk format (WAL, snapshot) | yes, with an ADR, a version bump, and old files still readable |
 | Refactor code outside the task, rename things "for cleanliness" | **no** |
 | Delete files, `git reset --hard`, rewrite history | **explicit approval** |
-| `git push` | **no — the human pushes** |
-| ssh / sbatch / srun / anything on the cluster | **no — the human runs cluster commands** |
-| Heavy jobs (> ~2 min, 1M-vector builds, big sweeps) | **ask first** |
+| `git push` to `main`, tags | yes, after `check.sh debug` + `asan` + a Clang build; GitHub CI must be green |
+| ssh / SLURM on the IITB machine | yes, within `docs/cluster.md` (own scratch space only, never other users' files or jobs) |
+| Heavy jobs (> ~2 min, 1M-vector builds, big sweeps) | yes, on the cluster if there is one; poll, no fixed sleeps |
 | Secrets (keys, passwords, tokens) in code, logs, commits or docs | **never** |
 
 ## 4. Session protocol (micro-sessions)
@@ -78,7 +77,7 @@ state in 2–3 lines what you will do and which files you'll touch → wait for 
    Keep only the newest 8 log lines; delete older ones. Never let the file grow past ~60 lines.
 3. If the project direction changed (a cut, a new decision, an interface change), write a short
    `docs/adr/NNNN-title.md` (5–10 lines: decision, why, consequence) and mention it in the log line.
-4. Commit: `git add -A && git commit -m "dayNN-<A|B>: <what>"`. Don't push.
+4. Commit: `git add -A && git commit -m "dayNN-<A|B>: <what>"`, then push when the checks in section 3 pass.
 
 ## 5. When stuck
 
@@ -99,5 +98,5 @@ trying random changes. Write `handoff.md` in the repo root (gitignored) using
 ## 7. Environment
 
 Development happens on each person's machine (Linux / WSL2 Ubuntu) and in GitHub Actions CI.
-The IITB cluster (SLURM, A100) is used only for heavy runs, by the human. Facts and rules: `docs/cluster.md`.
+The IITB machine is used for heavy runs. Facts and rules: `docs/cluster.md`.
 Durability tests must run on a local Linux filesystem (WSL: inside `~`, never under `/mnt/c`).

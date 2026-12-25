@@ -244,7 +244,9 @@ All integers little-endian. One segment file per checkpoint interval.
  File header     magic             8B
                  VDBWAL01
 
-                 version           u32                     =1
+                 version           u16                     =2 (=1 before ADR 0013)
+
+                 metric            u16                     0 L2, 1 IP, 2 cosine
 
                  dim               u32                     must match Options::dim
 

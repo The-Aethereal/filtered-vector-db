@@ -1,6 +1,7 @@
 // paper_search: filtered arXiv paper search demo on top of VecDB.
 //
-//   paper_search --build --data DIR --db DBDIR [--attrs category,year] [--metric cosine|l2|ip]
+//   paper_search --build --data DIR --db DBDIR [--attrs category,year,month,cluster]
+//                [--metric cosine|l2|ip]
 //   paper_search --db DBDIR --data DIR [--query-fvecs F] [--k 10] [--strategy
 //   auto|pre|post|strict|perm]
 //       REPL commands (one per line):
@@ -10,12 +11,16 @@
 //   paper_search --db DBDIR --data DIR --stdin-query --filter "category=cs.LG year>=2020"
 //   [--compare]
 //       one-shot: read dim floats from stdin, print results (used by scripts/arxiv/ask.py).
+//   paper_search --db DBDIR --data DIR --eval [--strategy S]
+//       recall@10 and latency of DATA/query.fvecs for every filter in DATA/gt/filters.tsv, against
+//       the exact ground truth written by scripts/arxiv/gt.py (one markdown row per filter).
 //
 // DATA holds base.fvecs, attrs.ivecs (one column per --attrs name), ids.tsv ("id<TAB>title") and
 // vocab.tsv ("attr<TAB>name<TAB>id", optional). Filter syntax: name=V, name=V1,V2, name>=N, >, <=,
 // <, name!=V; terms are AND-ed. V is looked up in vocab.tsv, else parsed as an integer.
-// The DB's chosen strategy is not exposed by VecDB; we print the requested one plus SearchStats.
+// Every result shows the strategy that ran (the planner's choice under auto), from SearchStats.
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -101,6 +106,10 @@ std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c) {
   return std::get<std::unique_ptr<VecDB>>(std::move(r));
 }
 
+double ms_since(std::chrono::steady_clock::time_point t0) {
+  return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+}
+
 int build(const std::string& data, const std::string& db, Config c) {
   io::FloatVecs base;
   io::IntVecs attrs;
@@ -113,6 +122,7 @@ int build(const std::string& data, const std::string& db, Config c) {
         std::to_string(c.attrs.size()));
   c.dim = base.dim;
   std::filesystem::create_directories(db);
+  const auto t0 = std::chrono::steady_clock::now();
   auto vdb = open_db(db, c);
   std::vector<AttrValue> av(attrs.dim);
   for (size_t i = 0; i < base.n; ++i) {
@@ -125,8 +135,8 @@ int build(const std::string& data, const std::string& db, Config c) {
   Status s = vdb->Checkpoint();
   if (!s.ok()) die("Checkpoint: " + s.ToString());
   write_cfg(db, c);
-  std::printf("built %zu papers, dim %u, attrs=%zu, into %s\n", base.n, base.dim, c.attrs.size(),
-              db.c_str());
+  std::printf("built %zu papers, dim %u, attrs=%zu, into %s in %.1f s\n", base.n, base.dim,
+              c.attrs.size(), db.c_str(), ms_since(t0) / 1000.0);
   return 0;
 }
 
@@ -242,6 +252,68 @@ struct Ctx {
   std::string strat_name = "auto";
 };
 
+// "none": no paper passes the filter, so nothing had to run.
+const char* chosen_name(const SearchStats& st) {
+  return st.strategy == Strategy::Auto ? "none" : strategy_name(st.strategy);
+}
+
+// See --eval in the header comment. Queries run one at a time on this thread.
+int run_eval(Ctx& c, const std::string& data) {
+  io::FloatVecs qs;
+  std::string err, line;
+  if (!io::read_fvecs(data + "/query.fvecs", &qs, &err)) die(err);
+  if (qs.dim != c.cfg.dim) die("query dim differs from the DB dim");
+  std::ifstream f(data + "/gt/filters.tsv");
+  if (!f) die("cannot read " + data + "/gt/filters.tsv (run scripts/arxiv/gt.py)");
+  std::printf(
+      "| filter | papers passing | recall@%zu | mean ms | p95 ms | mean DCs | strategies |\n", c.k);
+  std::printf("|---|---|---|---|---|---|---|\n");
+  while (std::getline(f, line)) {
+    const auto tab = line.find('\t');
+    if (tab == std::string::npos) continue;
+    const std::string name = line.substr(0, tab), text = line.substr(tab + 1);
+    io::IntVecs gt, card;
+    if (!io::read_ivecs(data + "/gt/" + name + ".ivecs", &gt, &err)) die(err);
+    if (!io::read_ivecs(data + "/gt/" + name + "_card.ivecs", &card, &err)) die(err);
+    if (gt.dim < c.k || gt.n > qs.n || gt.n == 0 || card.n != gt.n)
+      die("gt/" + name + ".ivecs does not match --k or query.fvecs");
+    FilterExpr expr;
+    if (!parse_filter(text, c.cfg, c.vocab, &expr, &err)) die(name + ": " + err);
+    double recall = 0, dcs = 0;
+    std::vector<double> ms;
+    std::map<std::string, size_t> chosen;
+    const size_t want = std::min<size_t>(c.k, static_cast<size_t>(card.row(0)[0]));
+    if (want == 0) continue;
+    for (size_t i = 0; i < gt.n; ++i) {
+      SearchStats st;
+      const std::span<const float> q(qs.row(i), qs.dim);
+      const auto t0 = std::chrono::steady_clock::now();
+      auto r = c.db->Search(q, c.k, expr, c.strat, &st);
+      ms.push_back(ms_since(t0));
+      if (is_error(r)) die("search: " + std::get<Status>(r).ToString());
+      const auto& hits = std::get<std::vector<std::pair<VecId, float>>>(r);
+      size_t found = 0;
+      for (const auto& h : hits)
+        found += static_cast<size_t>(
+            std::count(gt.row(i), gt.row(i) + want, static_cast<int32_t>(h.first)));
+      recall += static_cast<double>(found) / static_cast<double>(want);
+      dcs += static_cast<double>(st.dist_comps);
+      ++chosen[std::string(chosen_name(st)) + (st.fallback ? "->pre" : "")];
+    }
+    double sum = 0;
+    for (double x : ms) sum += x;
+    std::sort(ms.begin(), ms.end());
+    std::string mix;
+    for (const auto& [s, cnt] : chosen)
+      mix += (mix.empty() ? "" : ", ") + s + " " + std::to_string(cnt);
+    const auto n = static_cast<double>(gt.n);
+    std::printf("| %s | %d | %.4f | %.3f | %.3f | %.0f | %s |\n",
+                text.empty() ? "(none)" : text.c_str(), card.row(0)[0], recall / n, sum / n,
+                ms[static_cast<size_t>(0.95 * (n - 1))], dcs / n, mix.c_str());
+  }
+  return 0;
+}
+
 void run_query(Ctx& c, const std::vector<float>& q, const std::string& filter_text) {
   FilterExpr f;
   std::string err;
@@ -250,7 +322,9 @@ void run_query(Ctx& c, const std::vector<float>& q, const std::string& filter_te
     return;
   }
   SearchStats st;
+  const auto t0 = std::chrono::steady_clock::now();
   auto r = c.db->Search(q, c.k, f, c.strat, &st);
+  const double ms = ms_since(t0);
   if (is_error(r)) {
     std::printf("search error: %s\n", std::get<Status>(r).ToString().c_str());
     return;
@@ -258,7 +332,8 @@ void run_query(Ctx& c, const std::vector<float>& q, const std::string& filter_te
   const auto& hits = std::get<std::vector<std::pair<VecId, float>>>(r);
   std::printf("filter: %s\n", filter_text.empty() ? "(none)" : filter_text.c_str());
   std::printf(
-      "strategy requested: %s | dist_comps=%llu hops=%llu%s%s\n", c.strat_name.c_str(),
+      "strategy: %s%s | %.2f ms | dist_comps=%llu hops=%llu%s%s\n", chosen_name(st),
+      c.strat == Strategy::Auto ? " (chosen by the planner)" : " (requested)", ms,
       static_cast<unsigned long long>(st.dist_comps), static_cast<unsigned long long>(st.hops),
       st.fallback ? " | fell back to pre-filter" : "", st.budget_hit ? " | budget hit" : "");
   int rank = 1;
@@ -281,9 +356,9 @@ bool read_floats(std::istream& in, uint32_t dim, std::vector<float>* q) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::string data, db, qfile, filter, attrs = "category,year", metric = "cosine",
+  std::string data, db, qfile, filter, attrs = "category,year,month,cluster", metric = "cosine",
                                        strategy = "auto";
-  bool do_build = false, stdin_query = false, compare = false;
+  bool do_build = false, stdin_query = false, compare = false, eval = false;
   size_t k = 10;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
@@ -293,6 +368,10 @@ int main(int argc, char** argv) {
     }
     if (a == "--stdin-query") {
       stdin_query = true;
+      continue;
+    }
+    if (a == "--eval") {
+      eval = true;
       continue;
     }
     if (a == "--compare") {
@@ -345,6 +424,8 @@ int main(int argc, char** argv) {
   c.strat_name = strategy;
   auto vdb = open_db(db, c.cfg);
   c.db = vdb.get();
+
+  if (eval) return run_eval(c, data);
 
   std::vector<float> q;
   if (stdin_query) {

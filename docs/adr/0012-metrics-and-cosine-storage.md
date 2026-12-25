@@ -17,4 +17,4 @@ cosine kernel lands; if that is too slow, normalising at the API boundary is a l
 normalised vector, so decide before the format is frozen.
 
 **Persistence.** The snapshot db-meta section already stores the metric; load rejects a mismatch.
-A WAL-only directory has no metric record, so reopening it with another metric is not detected.
+Since ADR 0013 the WAL header stores it too, so a WAL-only directory also rejects a mismatch.

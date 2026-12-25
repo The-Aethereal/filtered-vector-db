@@ -154,6 +154,18 @@ TEST_F(WalWriterTest, WorkedExampleFromSpec) {
   EXPECT_EQ(std::vector<uint8_t>(got.begin() + 28, got.end()), want_record);
 }
 
+TEST_F(WalWriterTest, Version2HeaderRecordsMetric) {
+  auto r = WalWriter::Create(env_.get(), P("v2.log"), 128, 1, SyncPolicy::EveryRecord, uint16_t{2});
+  ASSERT_FALSE(is_error(r));
+  const std::vector<uint8_t> got = ReadFileBytes(P("v2.log"));
+  ASSERT_EQ(got.size(), 28u);  // same size as version 1
+  EXPECT_EQ(std::vector<uint8_t>(got.begin() + 8, got.begin() + 12),
+            (std::vector<uint8_t>{0x02, 0x00, 0x02, 0x00}));  // version 2, metric 2 (cosine)
+  auto rd = WalReader::Open(env_.get(), P("v2.log"), 128);
+  ASSERT_FALSE(is_error(rd));
+  EXPECT_EQ(std::get<std::unique_ptr<WalReader>>(rd)->metric(), std::optional<uint16_t>(2));
+}
+
 TEST_F(WalWriterTest, HandAnnotatedHexdump) {
   {
     auto w = MakeWriter(env_.get(), P("c.log"), 2, 1, SyncPolicy::EveryRecord);

@@ -9,6 +9,8 @@ Reads <dir>/papers.jsonl (from select_subset.py); writes into <dir>:
   query.fvecs  Q x D float32, L2-normalised (held-out papers)
   attrs.ivecs  N x 4 int32: category_id, year, month, cluster_id
   query_attrs.ivecs  Q x 4 (same layout)
+  ids.tsv      row id, title [category year-month, arXiv id]: what tools/paper_search displays
+  vocab.tsv    attribute, name, id: lets paper_search filters use names (category=cs.LG)
   meta.tsv     row id (0-based, base rows only), arxiv_id, primary, year, month, title
   query_meta.tsv   same for queries
   categories.json  {"categories": [...], "clusters": [...]}  id -> name
@@ -42,6 +44,18 @@ def write_tsv(path, rows, first_id):
         for i, r in enumerate(rows):
             title = r["title"].replace("\t", " ")
             f.write(f"{first_id + i}\t{r['arxiv_id']}\t{r['primary']}\t{r['year']}\t{r['month']}\t{title}\n")
+
+
+def write_lookup(out_dir, base, cats, archives):
+    """ids.tsv and vocab.tsv, the two text files tools/paper_search reads."""
+    with open(os.path.join(out_dir, "ids.tsv"), "w", encoding="utf-8") as f:
+        for i, r in enumerate(base):
+            title = " ".join(r["title"].split())
+            f.write(f"{i}\t{title} [{r['primary']} {r['year']}-{r['month']:02d}, arXiv:{r['arxiv_id']}]\n")
+    with open(os.path.join(out_dir, "vocab.tsv"), "w", encoding="utf-8") as f:
+        for attr, names in (("category", cats), ("cluster", archives)):
+            for i, name in enumerate(names):
+                f.write(f"{attr}\t{name}\t{i}\n")
 
 
 def main():
@@ -83,6 +97,7 @@ def main():
     write_ivecs(os.path.join(a.dir, "query_attrs.ivecs"), attrs(queries))
     write_tsv(os.path.join(a.dir, "meta.tsv"), base, 0)
     write_tsv(os.path.join(a.dir, "query_meta.tsv"), queries, 0)
+    write_lookup(a.dir, base, cats, archives)
     with open(os.path.join(a.dir, "categories.json"), "w") as f:
         json.dump({"model": a.model, "categories": cats, "clusters": archives}, f, indent=1)
     print(f"wrote {len(base)} base + {len(queries)} query vectors, {len(cats)} categories, {len(archives)} clusters")

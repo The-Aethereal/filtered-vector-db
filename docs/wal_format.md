@@ -1,4 +1,6 @@
-# WAL format, v1 (Day 4 · B spec — approved by A, 2026-12-20)
+# WAL format, v2 (v1: Day 4 · B spec, approved by A, 2026-12-20; v2: Day 19, ADR 0013)
+
+v2 differs from v1 only in header bytes 8–11 (§3). The reader accepts both; `VecDB` writes v2.
 
 Source of truth for `src/storage/wal_writer.cc` (Day 5, B) and `wal_reader.cc` (Day 6, A).
 Summarises and pins down ARCHITECTURE.md "WAL on-disk format" + "Reader rule". Changing anything
@@ -21,7 +23,8 @@ binary32, little-endian, raw bits. **CRC32C** = Castagnoli (reflected poly `0x82
 | Off | Field | Type | Notes |
 |---|---|---|---|
 | 0 | magic | 8 B | ASCII `VDBWAL01` |
-| 8 | version | u32 | `1` |
+| 8 | version | u16 | `2` (v1 files: `1`) |
+| 10 | metric | u16 | v2: `0` L2, `1` inner product, `2` cosine; must equal `Options::metric`, else refuse to open. v1: always `0` and means "not recorded" (v1 defined bytes 8–11 as one u32 version) |
 | 12 | dim | u32 | must equal `Options::dim`, else refuse to open |
 | 16 | first_lsn | u64 | LSN of the first record in this segment (≥ 1) |
 | 24 | header_crc | u32 | CRC32C of bytes 0..23 |
@@ -94,7 +97,7 @@ records may vanish on power loss, never on `kill -9`). Any `Append`/`Sync` error
 until reopen; a failed fsync is never retried (fsyncgate).
 
 ## 7. Worked example (dim = 128)
-Header, first_lsn = 1:
+v1 header, first_lsn = 1 (v2 with cosine has `02 00 02 00` at offset 8 and another CRC):
 `56 44 42 57 41 4c 30 31 | 01 00 00 00 | 80 00 00 00 | 01 00 00 00 00 00 00 00 | 43 1f 40 23`
 (header_crc = 0x23401F43).
 Delete record, lsn = 7, id = 42 (25 bytes; crc = 0xA98B51EA):

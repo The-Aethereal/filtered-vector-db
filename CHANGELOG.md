@@ -12,11 +12,15 @@ the full history.
 
 ## [Unreleased]
 
-Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`; tag, demo video and submission are still open).
-Version string in `include/vecdb/version.h` is still `0.1.0`.
+Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`). The version string is `1.0.0`.
 
 ### Added
 
+- **Day 19:** `SearchStats::strategy` reports the strategy that ran (the planner's choice under
+  `auto`); `vecdb search` and `paper_search` print it. `vecdb stats` prints live and deleted vector
+  counts. `paper_search` prints the latency of each query and has an `--eval` mode (recall@10 and
+  latency per filter against exact ground truth). `cli_smoke`: an end-to-end test of the `vecdb` and
+  `paper_search` binaries. `scripts/arxiv/parquet_to_jsonl.py` for the login-free arXiv mirror.
 - **Day 0 to 2:** repository skeleton and CI workflow (`.github/workflows/ci.yml`), brute-force
   search baseline, and Gate 0 on SIFT100k (exact match on the official SIFT1M data).
 - **Day 3:** HNSW layout with stateless levels, visited-list pool, and `search_layer`.
@@ -66,6 +70,10 @@ Version string in `include/vecdb/version.h` is still `0.1.0`.
 
 ### Changed
 
+- **Day 19:** WAL header version 2 records the metric, so a database without a snapshot refuses to
+  open with the wrong one (ADR 0013). Version 1 segments still open; 0.1.0 binaries refuse version 2.
+- **Day 19:** every chart uses one colour and marker per strategy (`scripts/plot_style.py`); a
+  strategy that misses the recall target at some selectivity now shows a gap instead of a line.
 - **Day 7:** The database is poisoned only on WAL I/O failure, not on a rejected record.
 - **Day 4:** WAL format constant `kMaxAttrs` is fixed in the spec, and an invalid record is treated
   as corruption.
@@ -78,6 +86,8 @@ Version string in `include/vecdb/version.h` is still `0.1.0`.
 
 ### Fixed
 
+- The arXiv pipeline did not write the `ids.tsv` and `vocab.tsv` files that `paper_search` reads, and
+  `paper_search` expected 2 attribute columns where the pipeline writes 4.
 - Planner v1 chose from global selectivity only and was up to 10.6x slower than the best strategy
   on correlated and anti-correlated filters (fixed by planner v2).
 - Writer starvation: `std::shared_mutex` prefers readers on glibc; added a writer-priority

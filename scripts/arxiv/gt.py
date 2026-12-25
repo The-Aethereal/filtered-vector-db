@@ -8,9 +8,11 @@ file holds the number of passing base rows):
   all           no filter
   cat<id>       category_id == id, for the --top-cats most frequent categories
   year<Y>       year >= Y for each --years value
-  cat<id>_year<Y>  top category AND year >= Y (first top category x each year)
+  cat<id>_year<Y>  top category AND year >= Y (first top category x last year)
+<dir>/gt/filters.tsv lists them as name<TAB>paper_search filter, for `paper_search --eval`.
 """
 import argparse
+import json
 import os
 import sys
 import time
@@ -62,18 +64,27 @@ def main():
     attrs = read_ivecs(os.path.join(a.dir, "attrs.ivecs"))
     cat, year = attrs[:, 0], attrs[:, 1]
     counts = np.bincount(cat)
+    names = json.load(open(os.path.join(a.dir, "categories.json")))["categories"]
     top = [int(c) for c in np.argsort(-counts, kind="stable")[:a.top_cats]]
     years = [int(y) for y in a.years.split(",") if y]
 
     filters = {"all": np.ones(len(base), bool)}
+    text = {"all": ""}
     for c in top:
         filters[f"cat{c}"] = cat == c
+        text[f"cat{c}"] = f"category={names[c]}"
     for y in years:
         filters[f"year{y}"] = year >= y
+        text[f"year{y}"] = f"year>={y}"
     if top and years:
-        filters[f"cat{top[0]}_year{years[-1]}"] = (cat == top[0]) & (year >= years[-1])
+        both = f"cat{top[0]}_year{years[-1]}"
+        filters[both] = (cat == top[0]) & (year >= years[-1])
+        text[both] = f"category={names[top[0]]} year>={years[-1]}"
 
     gt = os.path.join(a.dir, "gt")
+    os.makedirs(gt, exist_ok=True)
+    with open(os.path.join(gt, "filters.tsv"), "w") as f:
+        f.writelines(f"{n}\t{text[n]}\n" for n in filters)
     for name, mask in filters.items():
         ids, card = topk_exact(queries, base, mask, a.k, a.chunk)
         write_ivecs(os.path.join(gt, name + ".ivecs"), ids)

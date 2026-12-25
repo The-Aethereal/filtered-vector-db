@@ -8,7 +8,7 @@ git clone <repo> && cd filtered-vector-db
 ```
 
 Run it inside the Linux filesystem (WSL: `~/vecdb`, not `/mnt/c`). Needs: g++ 11+, cmake, ninja, curl, python3 with numpy + torch (CUDA used if present).
-Options: `--skip-data` (reuse `data/`), `--bless` (write the reference from this run). Env: `DATASET` (default `sift100k`), `QUERIES` (default 200), `OUT`.
+Options: `--skip-data` (reuse `data/`), `--bless` (write the reference from this run). Env: `DATASET` (default `sift100k`), `QUERIES` (default 200), `REPRO_OUT`.
 
 ## What it does
 
@@ -34,7 +34,9 @@ Results and logs go to `results/repro/<date>_<commit>/` (not part of the referen
 
 ## Reference numbers
 
-`results/reference/repro_reference.json` ships empty. On the reference machine run `./scripts/reproduce.sh --bless`, review, and commit the file together with that machine's `env.md`. Until then step 8 exits with code 2 ("reference is empty").
+`results/reference/repro_reference.json` holds the 6 blessed points (2026-12-21, commit b0c20e4, sift100k,
+200 queries, i9-13900H laptop). To replace them, run `./scripts/reproduce.sh --bless` on the reference
+machine, review the diff and commit it.
 
 ## Hardware / software table (fill in per run, copy from `$OUT/env.md`)
 

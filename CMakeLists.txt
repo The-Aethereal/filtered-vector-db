@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vecdb VERSION 0.1.0 LANGUAGES C CXX)
+project(vecdb VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -165,6 +165,12 @@ add_executable(paper_search tools/paper_search.cc)
 target_link_libraries(paper_search PRIVATE vecdb_core)
 vecdb_set_warnings(paper_search)
 vecdb_set_sanitizers(paper_search)
+
+if(VECDB_BUILD_TESTS)
+  add_test(NAME cli_smoke COMMAND bash ${PROJECT_SOURCE_DIR}/tests/cli/cli_smoke.sh
+    $<TARGET_FILE:vecdb> $<TARGET_FILE:paper_search>)
+  set_tests_properties(cli_smoke PROPERTIES TIMEOUT 120)
+endif()
 
 # ---- micro-benchmarks ----
 if(VECDB_BUILD_BENCH)

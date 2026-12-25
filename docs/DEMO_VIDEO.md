@@ -6,7 +6,7 @@ Slide deck outline: `docs/SLIDES_OUTLINE.md`.
 
 ## Status of the commands (read before recording)
 
-Every command below uses a flag or binary that exists in the tree (flags checked against the argument parsers in `tools/`). The only segment that cannot be recorded yet is the paper-search demo, which needs the arXiv data (`docs/arxiv_dataset.md`).
+A terminal recording that needs no narration is in [demo.gif](demo.gif) / [demo.mp4](demo.mp4); `scripts/record_demo.py` makes it from real command output. This script is for an optional narrated video. Every command below uses a flag or binary that exists in the tree.
 
 | Segment | Tool | Status |
 |---|---|---|
@@ -18,7 +18,7 @@ Every command below uses a flag or binary that exists in the tree (flags checked
 | Durability gate | `gate1 --dataset sift100k --sync every` | exists (exit 0 = PASS) |
 | Snapshot load time | `graph_diag --dataset sift1m --load-snapshot <file>` | exists |
 | CLI | `vecdb load-fvecs`, `vecdb search --filter ... --strategy auto` | exists |
-| Paper-search demo | `paper_search` (C++), `scripts/arxiv/ask.py` | code exists; **needs the arXiv data** (download, select, embed): not done yet. Cut the segment or record it only after the data exists |
+| Paper-search demo | `paper_search` (C++), `scripts/arxiv/ask.py` | exists (needs the arXiv data, `docs/arxiv_dataset.md`) |
 
 ## Timeline
 
@@ -154,17 +154,17 @@ ls -lh /tmp/snaps            # note the snap-<lsn>.bin file name
 
 ### 4:00–4:20 Paper-search demo (A)
 
-**Needs the arXiv data first** (`docs/arxiv_dataset.md`: download, `scripts/arxiv/select_subset.py`, `embed.py`, then `paper_search --build`). Do not record this segment until that exists.
+**Setup:** build the arXiv dataset and database first (`docs/arxiv_dataset.md`).
 
 **Commands:**
 
 ```bash
-build/release/paper_search --build --data data/arxiv/d100k --db /tmp/papersdb --attrs category,year --metric cosine
+build/release/paper_search --build --data data/arxiv/d100k --db /tmp/papersdb
 python3 scripts/arxiv/ask.py "graph neural networks for molecules" --db /tmp/papersdb --data data/arxiv/d100k \
   --filter "category=cs.LG year>=2020"        # prints unfiltered and filtered results (compare mode is the default)
 ```
 
-**Viewer should see:** the same query twice. Titles change in the filtered run; the output prints the requested strategy and the search statistics (VecDB does not expose the strategy the planner picked). Filtered results are all from 2020 or later and in cs.LG.
+**Viewer should see:** the same query twice. Titles change in the filtered run; the output prints the strategy the planner chose, the latency and the search statistics. Filtered results are all from 2020 or later and in cs.LG.
 
 ### 4:20–4:30 Closing (A and B together)
 

@@ -398,8 +398,10 @@ int CmdSearch(const Args& a) {
   if (is_error(r)) Fail("search: " + std::get<Status>(r).ToString());
   for (const auto& [id, d] : std::get<std::vector<std::pair<VecId, float>>>(r))
     std::printf("%llu\t%g\n", static_cast<unsigned long long>(id), static_cast<double>(d));
-  std::fprintf(stderr, "strategy=%s dist_comps=%llu hops=%llu visited=%llu fallback=%d\n",
-               a.get("strategy", "auto").c_str(), static_cast<unsigned long long>(st.dist_comps),
+  std::fprintf(stderr, "strategy=%s chosen=%s dist_comps=%llu hops=%llu visited=%llu fallback=%d\n",
+               a.get("strategy", "auto").c_str(),
+               st.strategy == Strategy::Auto ? "none" : strategy_name(st.strategy),
+               static_cast<unsigned long long>(st.dist_comps),
                static_cast<unsigned long long>(st.hops),
                static_cast<unsigned long long>(st.visited), st.fallback ? 1 : 0);
   return 0;
@@ -431,7 +433,25 @@ int CmdStats(const Args& a) {
   std::printf("dir      %s\ndim      %u\nmetric   %s\nM        %u (M0 %u)\nefc      %u\nattrs    ",
               dir.c_str(), m.dim, kMetric[m.metric], m.M, m.M0, m.efc);
   for (size_t i = 0; i < m.attrs.size(); ++i) std::printf("%s%s", i ? "," : "", m.attrs[i].c_str());
-  std::printf("\nfiles:\n");
+  std::printf("\n");
+  // Counts need the recovered state, so this opens the DB. Settings and files are still printed if
+  // that fails (e.g. another process holds the lock), but the exit code is then 1.
+  int rc = 0;
+  {
+    auto r = VecDB::Open(MakeOptions(dir, m, SyncPolicy::EveryRecord));
+    if (is_error(r)) {
+      std::printf("vectors  unavailable\n");
+      std::fprintf(stderr, "vecdb: open: %s\n", std::get<Status>(r).ToString().c_str());
+      rc = 1;
+    } else {
+      const DbStats st = std::get<std::unique_ptr<VecDB>>(r)->stats();
+      std::printf("vectors  %llu live, %llu deleted (%.1f%% of %llu graph nodes)\n",
+                  static_cast<unsigned long long>(st.live),
+                  static_cast<unsigned long long>(st.tombstones), 100.0 * st.tombstone_ratio,
+                  static_cast<unsigned long long>(st.nodes));
+    }
+  }
+  std::printf("files:\n");
   std::vector<fs::directory_entry> files;
   for (const auto& e : fs::directory_iterator(dir)) files.push_back(e);
   std::sort(files.begin(), files.end());
@@ -444,7 +464,7 @@ int CmdStats(const Args& a) {
                 static_cast<unsigned long long>(sz));
   }
   std::printf("total bytes %llu\n", static_cast<unsigned long long>(total));
-  return 0;
+  return rc;
 }
 
 }  // namespace

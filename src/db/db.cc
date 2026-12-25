@@ -122,6 +122,9 @@ struct VecDB::Impl {
     return Status::OK();
   }
 
+  // Recorded in every WAL header, so a DB without a snapshot also refuses the wrong metric.
+  uint16_t metric_tag() const { return static_cast<uint16_t>(opts.metric); }
+
   // Empty in-memory state (before a recovery attempt).
   void Reset() {
     index = std::make_unique<HnswIndex>(opts.dim, opts.hnsw, dist, 1024);
@@ -216,7 +219,7 @@ struct VecDB::Impl {
       return ApplyRemove(rec.id);
     };
     WalReplayResult res;
-    Status s = ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res);
+    Status s = ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res, metric_tag());
     if (s.ok()) last_lsn = res.last_lsn;
     return s;
   }
@@ -376,7 +379,7 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
 
   // Always a NEW segment (never append to an old one).
   auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(next_lsn), opts.dim,
-                             next_lsn, opts.sync);
+                             next_lsn, opts.sync, impl->metric_tag());
   if (is_error(w)) return std::get<Status>(w);
   impl->wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
   impl->wal_first_lsn = next_lsn;
@@ -483,7 +486,7 @@ Status VecDB::Checkpoint() {
   //     has no records yet (same file name). A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
     auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
-                               d.opts.dim, d.last_lsn + 1, d.opts.sync);
+                               d.opts.dim, d.last_lsn + 1, d.opts.sync, d.metric_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();
@@ -548,7 +551,7 @@ Status VecDB::Compact() {
   // (4) WAL rotation, as in Checkpoint. A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
     auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
-                               d.opts.dim, d.last_lsn + 1, d.opts.sync);
+                               d.opts.dim, d.last_lsn + 1, d.opts.sync, d.metric_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();
