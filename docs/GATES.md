@@ -53,7 +53,12 @@ reported, not gated).
 - Blessed 2026-12-21 (commit b0c20e4, sift100k, 200 queries); verified the same evening:
   Gate 0 PASS, Gate 1 PASS (100k inserts with fsync per record 462 s, replay 16.2 s, 1000 queries
   identical), all 6 reference points recall Δ = 0.0000, QPS −16 % … +11 % → **REPRODUCED**.
-- Still worth doing: the same command on a fresh clone on A's machine (different hardware).
+- Fresh clone, same laptop, 2026-12-26 (commit a2bdeb9, WAL header v2): SIFT downloaded again (78 s),
+  derived data rebuilt (66 s), `reproduce.sh` 1,120 s. Gate 0 PASS, Gate 1 PASS, recall Δ = 0.0000 on
+  all 6 points → **REPRODUCED**. QPS was 1–37 % below the reference; an alternating run of the commits
+  before and after the change (95af02e, a2bdeb9; one core, 9 repetitions) differs by at most 2.2 %
+  best-of-9, so the gap is machine state, not code.
+- Open: the same commands on a second machine (Prajna, IITB).
 
 ## Never cut
 Hand-written HNSW checked against brute force; WAL + recovery + kill -9 harness; four strategies
