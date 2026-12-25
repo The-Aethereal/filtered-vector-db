@@ -1,10 +1,12 @@
 # Release checklist (v1.0)
 
+Released 2026-12-26 from commit 3b966f3: https://github.com/The-Aethereal/filtered-vector-db/releases/tag/v1.0
+
 Deadline: VectorForge submission by **20 Jan 2027**.
 
 ## 1. Freeze
-- [ ] `git status` clean, no open PRs, `main` pushed.
-- [ ] `./scripts/check.sh debug` and `asan`, and a Clang build with tests, pass on the frozen commit.
+- [x] `git status` clean, no open PRs, `main` pushed.
+- [x] `./scripts/check.sh debug` and `asan`, and a Clang build with tests, pass on the frozen commit.
 
 ## 2. Version
 - [x] `version()`, `CMakeLists.txt` and `Smoke.Version` say `1.0.0`.
@@ -19,8 +21,8 @@ Deadline: VectorForge submission by **20 Jan 2027**.
 
 ## 4. Release
 - [x] README "Project status" marked complete.
-- [ ] GitHub CI green on the commit to be tagged.
-- [ ] `git tag -a v1.0 -m "vecdb 1.0.0"`, `git push origin v1.0`, GitHub release with the key results.
+- [x] GitHub CI green on the commit to be tagged.
+- [x] `git tag -a v1.0 -m "vecdb 1.0.0"`, `git push origin v1.0`, GitHub release with the key results.
 
 ## 5. Human only
 - [ ] Submit the repository link to VectorForge before 20 Jan 2027.
