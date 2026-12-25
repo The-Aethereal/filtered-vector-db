@@ -123,6 +123,30 @@ TEST(FilterStrategies, PreFilterIsExact) {
   }
 }
 
+TEST(FilterStrategies, StatsReportTheStrategyThatRan) {
+  const auto S = random_set(0.1, 7);
+  for (Strategy s :
+       {Strategy::Pre, Strategy::Post, Strategy::TraverseStrict, Strategy::TraversePermissive}) {
+    SearchStats st;
+    (void)search_filtered(s, *fx().idx, fx().q(0), kK, kEf, S, &st);
+    EXPECT_EQ(st.strategy, s) << strategy_name(s);
+  }
+  // Auto reports exactly what the planner decided.
+  for (double p : {0.001, 0.1, 0.9}) {
+    SearchStats st;
+    PlanDecision plan;
+    (void)search_filtered(Strategy::Auto, *fx().idx, fx().q(0), kK, kEf, random_set(p, 11), &st,
+                          2.0, 0, &plan);
+    EXPECT_NE(st.strategy, Strategy::Auto);
+    EXPECT_EQ(st.strategy, plan.strategy);
+  }
+  SearchStats none;  // nothing passes: nothing runs
+  EXPECT_TRUE(
+      search_filtered(Strategy::Auto, *fx().idx, fx().q(0), kK, kEf, roaring::Roaring(), &none)
+          .empty());
+  EXPECT_EQ(none.strategy, Strategy::Auto);
+}
+
 TEST(FilterStrategies, SevenMatchesReturnsSeven) {
   roaring::Roaring S;
   for (uint32_t id : {5u, 777u, 1234u, 4000u, 6001u, 9000u, 9999u}) S.add(id);

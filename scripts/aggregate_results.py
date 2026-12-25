@@ -2,10 +2,13 @@
 """Aggregate bench_filtered JSONs (scripts/final_bench.sh) into summary.csv, summary.md and charts.
 
 Usage: python3 scripts/aggregate_results.py results/final/<date> [--min-recalls 0.9,0.95]
+       python3 scripts/aggregate_results.py results/final/<date> --charts-only   # from summary.csv
 Numbers come only from the JSON files. matplotlib is optional (charts skipped without it).
 """
 import csv, glob, json, os, statistics as st, sys
 from collections import defaultdict
+
+from plot_style import REGIME_TITLE, line
 
 STRATS = ["brute", "pre", "post", "strict", "permissive", "auto"]
 REGIMES = ["indep", "corr", "anti"]
@@ -81,6 +84,13 @@ def write_csv(agg, path):
             w.writerow({k: (f"{v:.4f}" if isinstance(v, float) else v) for k, v in r.items()})
 
 
+def read_csv(path):
+    """summary.csv back into the rows charts() needs."""
+    num = ("t", "ef", "recall10", "qps", "selectivity")
+    with open(path, newline="") as f:
+        return [{k: (float(v) if k in num else v) for k, v in r.items()} for r in csv.DictReader(f)]
+
+
 def md_table(hdr, rows):
     return "\n".join(["| " + " | ".join(hdr) + " |", "|" + "---|" * len(hdr)] +
                      ["| " + " | ".join(map(str, r)) + " |" for r in rows])
@@ -137,12 +147,10 @@ def charts(agg, thrs, outdir):
                     pts = [(r["recall10"], r["qps"]) for r in A if r["strategy"] == s and r["regime"] == rg and r["t"] == t]
                     if not pts:
                         continue
-                    if s == "brute":
-                        a.scatter(*pts[0], marker="x", label=s)
-                    else:
-                        p = pareto(pts)
-                        a.plot([x for x, _ in p], [y for _, y in p], marker="o", ms=3, label=s)
-                a.set_yscale("log"); a.set_title(f"{rg} t={t}", fontsize=8); a.tick_params(labelsize=6)
+                    p = pts[:1] if s == "brute" else pareto(pts)
+                    a.plot([x for x, _ in p], [y for _, y in p], **line(s, 3))
+                a.set_yscale("log"); a.tick_params(which="both", labelsize=7); a.grid(alpha=0.25, lw=0.6)
+                a.set_title(f"{REGIME_TITLE[rg]}, s = {t / 10:g} %", fontsize=8)
                 if i == len(REGIMES) - 1: a.set_xlabel("recall@10", fontsize=7)
                 if j == 0: a.set_ylabel("QPS", fontsize=7)
         h, l = ax[0][0].get_legend_handles_labels()
@@ -156,14 +164,19 @@ def charts(agg, thrs, outdir):
             b = best_at(A, thr)
             fig, ax = plt.subplots(1, len(REGIMES), figsize=(4 * len(REGIMES), 3.2), squeeze=False)
             for i, rg in enumerate(REGIMES):
+                sel = {r["t"]: r["selectivity"] for r in A if r["regime"] == rg}
                 for s in STRATS:
-                    pts = sorted((r["selectivity"], r["qps"]) for k, r in b.items() if k[1] == s and k[2] == rg)
-                    if pts:
-                        ax[0][i].plot(*zip(*pts), marker="o", ms=3, label=s)
+                    # nan where the strategy never reaches the recall: a gap, not a line through it
+                    pts = [(sel[t], b[(ds, s, rg, t)]["qps"] if (ds, s, rg, t) in b else float("nan")) for t in sorted(sel)]
+                    if any(q == q for _, q in pts):
+                        ax[0][i].plot(*zip(*pts), **line(s))
                 ax[0][i].set_xscale("log"); ax[0][i].set_yscale("log")
-                ax[0][i].set_title(f"{rg} (recall>={thr})", fontsize=9); ax[0][i].set_xlabel("selectivity")
-            ax[0][0].set_ylabel("QPS"); ax[0][0].legend(fontsize=6)
-            fig.tight_layout(); fig.savefig(os.path.join(outdir, f"qps_vs_selectivity_{ds}_r{thr}.png"), dpi=150); plt.close(fig)
+                ax[0][i].set_title(REGIME_TITLE[rg], fontsize=10); ax[0][i].set_xlabel("selectivity (share of vectors passing)")
+                ax[0][i].grid(alpha=0.25, lw=0.6)
+            ax[0][0].set_ylabel(f"QPS at recall@10 >= {thr:g}")
+            h, l = max((a.get_legend_handles_labels() for a in ax[0]), key=lambda x: len(x[1]))
+            fig.legend(h, l, loc="upper center", ncol=len(l), fontsize=9, frameon=False)
+            fig.tight_layout(rect=(0, 0, 1, 0.92)); fig.savefig(os.path.join(outdir, f"qps_vs_selectivity_{ds}_r{thr}.png"), dpi=150); plt.close(fig)
 
 
 def main():
@@ -174,6 +187,8 @@ def main():
     thrs = [0.9, 0.95]
     if "--min-recalls" in sys.argv:
         thrs = [float(x) for x in sys.argv[sys.argv.index("--min-recalls") + 1].split(",")]
+    if "--charts-only" in sys.argv:
+        return charts(read_csv(os.path.join(d, "summary.csv")), thrs, d)
     rows = load(d)
     if not rows:
         sys.exit(f"no result JSONs in {d}")

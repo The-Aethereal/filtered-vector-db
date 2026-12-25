@@ -9,6 +9,8 @@ import json
 import sys
 from pathlib import Path
 
+from plot_style import line
+
 STRATS = ["pre", "post", "strict", "permissive"]
 REGIMES = ["indep", "corr"]
 
@@ -78,7 +80,7 @@ def main():
             pts = sorted((x for x in rows if x["regime"] == r and x["strategy"] == s), key=lambda x: x["s"])
             if not pts:
                 continue
-            line, = ax.plot([p["s"] for p in pts], [p["recall"] for p in pts], "-o", label=s, ms=5)
+            ax.plot([p["s"] for p in pts], [p["recall"] for p in pts], **line(s, 5))
             hit = [p for p in pts if p["budget"] > 0]
             ax.plot([p["s"] for p in hit], [p["recall"] for p in hit], "o", ms=11, mfc="none",
                     mec="red", mew=1.5, label="budget hit" if s == STRATS[-1] else None)

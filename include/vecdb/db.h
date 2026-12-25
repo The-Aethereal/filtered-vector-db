@@ -14,10 +14,9 @@
 #include "meta/filter.h"
 #include "storage/wal.h"
 #include "vecdb/status.h"
+#include "vecdb/strategy.h"
 
 namespace vecdb {
-
-enum class Strategy { Pre, Post, TraverseStrict, TraversePermissive, Auto };
 
 struct Options {
   std::string dir;
@@ -47,8 +46,8 @@ class VecDB {
                                                       const FilterExpr&, Strategy = Strategy::Auto,
                                                       SearchStats* = nullptr);
   DbStats stats() const;  // additive: tombstone ratio for the compaction trigger
-  Status Checkpoint();  // snapshot + WAL rotation
-  Status Compact();     // rebuild without tombstones
+  Status Checkpoint();    // snapshot + WAL rotation
+  Status Compact();       // rebuild without tombstones
   // Syncs the WAL (so a clean close is durable under EveryN/None too) and releases the directory
   // lock. Idempotent; later calls return InvalidArgument. The destructor calls it, ignoring the
   // error: call Close() yourself to learn whether the final sync succeeded.
@@ -56,9 +55,10 @@ class VecDB {
   ~VecDB();
   VecDB(const VecDB&) = delete;
   VecDB& operator=(const VecDB&) = delete;
-  // v0 (Day 7): one mutex serializes everything (Day 13 splits it); Search honours Strategy (Auto = planner, Day 14).
-  // Any WAL Append/Sync error, or a failure applying an already-synced record, poisons the DB:
-  // every later call returns that error until reopen. A failed fsync is never retried.
+  // v0 (Day 7): one mutex serializes everything (Day 13 splits it); Search honours Strategy (Auto =
+  // planner, Day 14). Any WAL Append/Sync error, or a failure applying an already-synced record,
+  // poisons the DB: every later call returns that error until reopen. A failed fsync is never
+  // retried.
 
  private:
   struct Impl;

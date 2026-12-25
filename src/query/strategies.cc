@@ -85,6 +85,7 @@ std::vector<Neighbor> search_filtered(Strategy s, const HnswIndex& idx, const fl
     return search_filtered(d.strategy, idx, q, k, ef, passing, st, alpha,
                            budget ? budget : d.budget);
   }
+  if (st) st->strategy = s;
   if (s == Strategy::Pre) return pre(idx, q, k, passing, st);
 
   std::vector<Neighbor> out;
