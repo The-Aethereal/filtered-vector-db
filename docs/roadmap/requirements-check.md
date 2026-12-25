@@ -1,27 +1,27 @@
 # Checklist: everything `final-outputs.md` demands
 
-Status after Day 17 (Gate 3 reproduced, 2026-12-21). Legend: [x] done, [~] partial / pending a human step,
+Status at v1.0 (2026-12-26). Legend: [x] done, [~] partial / pending a human step,
 [ ] not started. Numbers: `README.md`, `results/final/2026-12-20/summary.md`, `docs/GATES.md`.
 
 ## README (11 sections)
 
-- [x] 1. Title, one-sentence pitch. [ ] demo-video link (placeholder in README; video not recorded)
+- [x] 1. Title, one-sentence pitch. [x] terminal demo linked (GIF/MP4, no narration)
 - [x] 2. Headline chart (`results/final/2026-12-20/qps_vs_selectivity_sift1m_r0.95.png`) with reading
-- [x] 3. Quickstart (clone, `cmake --preset release`, `scripts/fetch_sift.sh`, `bench_filtered`) plus CLI example. [~] "someone else follows it" check pending (Gate 3 on a second machine)
+- [x] 3. Quickstart (clone, `cmake --preset release`, `scripts/fetch_sift.sh`, `bench_filtered`) plus CLI example. [x] Gate 3 reproduced on a second machine
 - [x] 4. FR1–FR10 table (`docs/FR_TABLE.md`, linked from README)
 - [x] 5. Architecture: module list, write path, recovery path
 - [x] 6. Durability guarantees with measured claims (500 + 20 kill -9 runs, 1,000 × 2 power-loss runs)
 - [x] 7. Benchmark methodology and hardware table
-- [x] 8. Results and findings: main chart, per-regime tables, percolation table, SIMD, threads, 1k–1M table, M/efC sweep, surprises. [ ] paper-search demo result (needs arXiv data)
+- [x] 8. Results and findings: main chart, per-regime tables, percolation table, SIMD, threads, 1k–1M table, M/efC sweep, surprises. [x] paper-search result
 - [x] 9. Design decisions (`docs/adr/`)
 - [x] 10. Limitations and next steps
-- [~] 11. References: check the README list before freezing
+- [x] 11. References
 
 ## Requirements and constraints
 
-- [x] FR1–FR9 traceability done; FR10 code done, data pending (`docs/FR_TABLE.md`)
+- [x] FR1–FR10 done (`docs/FR_TABLE.md`)
 - [x] Engine uses no FAISS/hnswlib/Annoy/Milvus/ChromaDB/Pinecone (hnswlib only in `scripts/hnswlib_ref.py`; **re-grep at freeze**)
-- [x] Tests named in the FR table exist, including `test_distance.cc`. [ ] No CLI subprocess tests (known gap)
+- [x] Tests named in the FR table exist, including `test_distance.cc`. [x] CLI subprocess test (`tests/cli/cli_smoke.sh`)
 
 ## DESIGN.md
 
@@ -40,7 +40,7 @@ Status after Day 17 (Gate 3 reproduced, 2026-12-21). Legend: [x] done, [~] parti
 - [x] Build time and memory reported separately (`results/scaling/scaling.md`)
 - [x] Scaling suite N = 1k / 10k / 100k / 1M; speedup at recall ≥ 0.90 / 0.95
 - [x] SIFT100k sweep over M and efC (`results/param_sweep/param_sweep.md`)
-- [~] Reference lines: hnswlib recall identical at SIFT100k; brute force reference done. Whole-node `numactl` run and cluster GPU reference not done (no cluster access; laptop only, see ADR 0001)
+- [~] Reference lines: hnswlib recall identical at SIFT100k; brute force reference done. Whole-node `numactl` run and GPU reference line not done
 
 ## Charts and figures
 
@@ -52,10 +52,10 @@ Status after Day 17 (Gate 3 reproduced, 2026-12-21). Legend: [x] done, [~] parti
 
 ## Other deliverables
 
-- [~] `scripts/arxiv/` pipeline and `tools/paper_search.cc` done; [ ] arXiv data download, embedding and demo run
-- [ ] Demo video (script in `docs/DEMO_VIDEO.md`); public link
+- [x] `scripts/arxiv/` pipeline and `tools/paper_search.cc`, measured on 100,000 papers
+- [x] Terminal demo; [ ] optional narrated video (script in `docs/DEMO_VIDEO.md`)
 - [ ] Resume bullets with measured numbers
 - [~] Interview prep written (`docs/INTERVIEW_PREP.md`); [ ] mock interviews, teach-back
 - [x] Durability write-up (`docs/DURABILITY.md`) and crash testing
-- [ ] Code freeze, v1.0 tag, VectorForge submission (deadline 20 Jan 2027)
+- [x] Code freeze, v1.0 tag; [ ] VectorForge submission (deadline 20 Jan 2027)
 - [x] Optional: C API + ctypes Python binding, NEON kernels (untested on real ARM hardware **(uncertain)**)

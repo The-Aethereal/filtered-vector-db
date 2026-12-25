@@ -2,9 +2,9 @@
 
 How every number and chart in this project is produced. Definitions here were checked against the
 code (`src/eval/recall.h`, `src/eval/filters.h`, `tools/bench_filtered.cc`, `scripts/ground_truth.py`,
-`scripts/gen_attrs.py`, `scripts/kmeans.py`). Where the code does not yet do what the plan
-(`docs/roadmap/final-outputs.md`) asks, this is marked **[not yet implemented]**; see
-"Known gaps" at the end. Data file formats: `docs/data.md`.
+`scripts/gen_attrs.py`, `scripts/kmeans.py`, `scripts/final_bench.sh`). Where the project did less than
+the plan (`docs/roadmap/final-outputs.md`) asked, see "Differences from the plan" at the end. Data file
+formats: `docs/data.md`.
 
 ## 1. Datasets
 - SIFT1M (128-d, float32, squared L2). A dataset name selects a **prefix** of `sift_base.fvecs`:
@@ -55,25 +55,34 @@ The number of clusters used per query is stored (`*_nclusters.ivecs`) so C++ reb
 - **Budget-hit rate** = fraction of queries where the permissive traversal stopped on its distance budget.
 - **Fallback rate** = fraction of queries where Post / Strict / Permissive returned fewer than
   min(k,|S|) results and the search fell back to Pre.
-- Reported separately from query time: index build time, memory (RSS / index bytes) **[not yet implemented in bench_filtered; build time is printed to stdout only]**.
+- Reported separately from query time: index build time and peak RSS (`graph_diag`,
+  `results/scaling/scaling.md`), and the filter-mask to bitmap time (`filter_ms`, not part of QPS).
 
 ## 5. Parameters
 - Index (same for every strategy, loaded from one build): M = 16, M0 = 2M = 32, efC = 200, level
   seed 42 (stateless hash levels), sequential insertion.
-- Search: k = 10, `ef` (sweep {10, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512}).
-- Post-filter: `ef' = min(2048, max(ef, alpha*k/s))`, s = |S|/N, alpha default 2.0; sweep alpha in {1, 2, 4, 8}.
-- Permissive traversal: `budget` = distance-computation cap, 0 means 2|S| (default).
+- Search: k = 10, `ef` swept over {16, 32, 64, 128, 256, 512} in the final runs.
+- Post-filter: `ef' = min(2048, max(ef, alpha*k/s))`, s = |S|/N, alpha = 2.0 (not swept).
+- Permissive traversal: at most 2|S| distance computations when requested directly, |S|/2 when the planner
+  picks it; hitting the budget falls back to Pre.
 - Trade-off suite: SIFT100k, M in {8,16,32} x efC in {100,200,400}, ef swept.
-- Compare strategies at equal recall: keep the Pareto frontier per (strategy, t); headline bottom
-  panel = best QPS with recall@10 >= 0.90. Planner parameters are fit on query half A, evaluated on half B.
+- Compare strategies at equal recall: per (strategy, regime, t), the best QPS among ef values with
+  recall@10 >= 0.90 / 0.95 / 0.99, and the Pareto frontier.
+- Planner v2 rules were calibrated on the SIFT100k sweep (`results/day13/`) and then evaluated on SIFT1M
+  (`results/final/2026-12-20/`). The vectors differ, but both use the same first 1,000 SIFT queries, so
+  this is not a held-out query set. The arXiv run (`results/arxiv/`) uses different data and queries.
 
 ## 6. Measurement protocol
-Planned (final-outputs.md): warm-up pass over all queries, **5 timed repetitions**, report the median
-with min-max bars, flag spread > 5%; one thread pinned to one core, no other jobs; p50/p99 latency;
-filter-evaluation share reported separately; every results JSON records commit, dirty flag,
-compiler + flags, CPU model, core count, pinned core, host, date, seeds, parameters.
-Current `bench_filtered` records commit, dirty, host, cpu, build string, date and parameters, and does
-**one** timed pass with no warm-up and no pinning **[see Known gaps]**.
+Final SIFT runs (`scripts/final_bench.sh`, 2026-12-21, commit eb15cb5):
+- One index per dataset, built once, saved as a snapshot and loaded by every strategy.
+- 1,000 queries per point; one untimed warm-up pass per point (not for brute force); **3 timed repetitions**,
+  median reported with min-max, spread > 5 % flagged (`summary.csv`, `summary.md`).
+- One thread pinned to core 2 (`taskset -c 2`), load average 0.04 at the start.
+- Timed: the whole search call, including the planner and the bitmap to bitset conversion that the graph
+  strategies need. Not timed: turning the attribute mask into a Roaring bitmap (`filter_ms`).
+- Each JSON records commit, dirty flag, host, CPU, compiler and flags, SIMD level, date and all parameters.
+
+The arXiv run is one pass per filter without warm-up, pinned to core 2 (`results/arxiv/2026-12-26_d100k.md`).
 
 ## 7. Hardware table
 | Item | Value |
@@ -87,9 +96,9 @@ Current `bench_filtered` records commit, dirty, host, cpu, build string, date an
 | Compiler | GCC 13.3.0 (clang 18.1.3 also installed) |
 | Build | CMake preset `release`: RelWithDebInfo `-O3 -g -fno-omit-frame-pointer -DNDEBUG` |
 | GPU | none (ground truth on CPU, or a GPU machine) |
-| Pinned core | _fill per run (not yet recorded)_ |
-| Power / thermal | _fill: plugged in, power plan, ambient_ |
-| Run date / commit | _fill per results JSON_ |
+| Pinned core | 2 |
+| Power | plugged in |
+| Run date / commit | 2026-12-21 / eb15cb5 |
 
 (Template for another machine: same rows. Source: `docs/env/B-laptop.md`, `scripts/env_report.sh`.)
 
@@ -103,31 +112,30 @@ Current `bench_filtered` records commit, dirty, host, cpu, build string, date an
   other CPUs or memory systems.
 - **Synthetic attributes**: `sel` is uniform random (independent of the vectors); cluster regimes are
   built from k-means, so correlation structure is artificial and tied to k = 1000.
-- Single dataset (SIFT, integer-valued, many distance ties); no real-valued data.
+- The strategy comparison uses SIFT only (integer-valued, many distance ties). The arXiv run covers
+  real-valued 384-d vectors, but only the planner and the exact scan.
 - Ground truth candidate step uses float32 matmul top-(k+50); exact final ranking is only over those
   candidates (a pathological >50-way near-tie could in theory miss a true neighbour).
 
-## 9. How each chart is produced
-`plot.py` reads results JSON only; no hand-edited numbers. **[plot.py does not exist yet.]**
+## 9. How each chart and table is produced
+Charts are drawn from results files only; no hand-edited numbers.
 
-| Chart | Produced by | Input JSON |
-|---|---|---|
-| Headline (recall + best QPS at recall >= 0.90 vs selectivity, indep) | `bench_filtered --regime indep --t T --strategy S --ef E` for each strategy/T/ef, then `plot.py` | `results/*_indep.json` (`points[]`: recall, qps, mean_dc) |
-| Corr / anti small multiples; per-query selectivity histogram | same with `--regime corr/anti` | `points[].mean_card`; per-query |S| from `gt/*_card.ivecs` |
-| Budget-hit / fallback rates | same runs | `budget_hit_rate`, `fallback_rate` |
-| Gate 0 table | `bench_filtered --gate0` | `results/*_gate0.json` |
-| Unfiltered scaling table 1k-1M, speedup vs brute force | `bench_filtered` unfiltered runs **[not yet implemented]** | per-N JSON |
-| M/efC trade-off (SIFT100k) | `bench_filtered --M --efc --ef` sweep | `params` + `points` |
-| hnswlib reference | `scripts/hnswlib_ref.py` | its JSON |
-| Percolation / component counts | `tools/graph_diag` | its output |
+| Chart or table | Produced by |
+|---|---|
+| QPS vs selectivity and Pareto charts, `summary.csv`, `summary.md` | `scripts/final_bench.sh`, then `scripts/aggregate_results.py` (`--charts-only` redraws from `summary.csv`) |
+| Gate 0 | `bench_filtered --gate0` |
+| Scaling 1k-1M | `scripts/bench_scaling.sh`, `scripts/plot_scaling.py` |
+| M / efC trade-off (SIFT100k) | `scripts/param_sweep.sh`, `scripts/plot_param_sweep.py` |
+| hnswlib reference | `scripts/hnswlib_ref.py` |
+| Percolation / component counts | `graph_diag --components` |
+| arXiv paper search | `scripts/arxiv/`, `paper_search --eval` |
 
-## Known gaps (code vs plan, found while writing)
-1. `bench_filtered` has no `--alpha` or `--budget` flags; defaults alpha = 2.0, budget = 2|S| are used,
-   so the alpha sweep cannot run.
-2. No warm-up, no repetitions, no median/min-max, no pinning, no p50/p99 latency, no build-time/RSS in JSON.
-3. For graph strategies the per-query bitmap is built from the mask **inside the timed region**; for
-   brute force the mask is not timed. QPS is thus not comparable across these, and filter share is not separated.
-4. JSON `run.simd` is hardcoded `"scalar"` although `detect_simd()` selects the kernel.
-5. `recall_at_k` compares distances only; it does not verify returned ids pass the filter or are distinct.
-6. No `plot.py` and no unfiltered-scaling mode yet.
-7. `final-outputs.md` assumes a SLURM/A100 node; this machine is a laptop, so those rules are adapted here.
+## Differences from the plan
+1. 1,000 queries per point instead of 10,000, and 3 repetitions instead of 5.
+2. A laptop under WSL2 instead of an exclusive cluster node: no NUMA study, no thread scaling beyond 8
+   threads, no GPU brute-force reference line. Gate 3 later reproduced the recall on a cluster node.
+3. The Post over-fetch factor alpha was not swept, and p50/p99 latency is not in the strategy comparison
+   (p99 is reported for thread scaling).
+4. GIST (960-d) was not run. The 960-d kernel speeds come from micro-benchmarks on synthetic vectors.
+5. `recall_at_k` compares distances only; `eval::check_results` separately counts returned ids that fail the
+   filter or repeat (`invalid_ids`, `duplicate_ids` in the JSON).

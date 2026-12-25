@@ -194,7 +194,7 @@ Why not a lock-free or per-node-locked graph: the thesis of the project is filte
 * **Fault injection.** `FaultInjectionEnv` models power loss: per file it tracks the synced length; on `SimulatePowerLoss()` it keeps the synced bytes plus a random contiguous prefix of the rest, and reverts creates and renames whose directory was never synced. It can fail a chosen `Sync()`. Tests assert the invariant: after reopening, every record acknowledged under `EveryRecord` is present, nothing unacknowledged appears out of order, and a poisoned DB recovers on reopen.
 * **Recording Env.** Asserts the fsync ordering of WAL creation, checkpoint and retention call by call.
 * **Crash harness** (`tools/crash_harness.cc`, `scripts/crash_loop.sh`). Runs the DB in a child process, `kill -9` at random points, reopens, checks the invariant. Result: 500 runs at dim 16 + 20 at dim 128, 114,131 acked ops, 37 kills inside a checkpoint, 0 lost, 0 phantom. The power-loss loop over `FaultInjectionEnv` (`tools/powerloss_loop.cc`): 1,000 runs x 2 sync policies, 0 violations (`docs/DURABILITY.md`). Real power loss, disk firmware that lies about flushes and network file systems are **not** tested.
-* **Sanitizers.** ASan/UBSan across the unit tests; TSan on the concurrency, db, checkpoint and compaction tests (213 tests green on gcc debug, gcc asan, clang debug, release; tsan subset 25/25, `docs/INTEGRATION_REPORT.md`).
+* **Sanitizers.** ASan/UBSan across the unit tests; TSan on the concurrency, db, checkpoint and compaction tests (225 tests green on gcc and clang, debug / asan / release, plus the tsan subset in CI).
 
 ## 10. Limitations
 
