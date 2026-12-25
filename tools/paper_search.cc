@@ -95,12 +95,14 @@ Config read_cfg(const std::string& db) {
   return c;
 }
 
-std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c) {
+std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c,
+                               SyncPolicy sync = SyncPolicy::EveryRecord) {
   Options o;
   o.dir = dir;
   o.dim = c.dim;
   o.schema.attrs = c.attrs;
   o.metric = c.metric;
+  o.sync = sync;
   auto r = VecDB::Open(o);
   if (is_error(r)) die("Open: " + std::get<Status>(r).ToString());
   return std::get<std::unique_ptr<VecDB>>(std::move(r));
@@ -123,7 +125,7 @@ int build(const std::string& data, const std::string& db, Config c) {
   c.dim = base.dim;
   std::filesystem::create_directories(db);
   const auto t0 = std::chrono::steady_clock::now();
-  auto vdb = open_db(db, c);
+  auto vdb = open_db(db, c, SyncPolicy::None);  // bulk load: durable from the checkpoint below
   std::vector<AttrValue> av(attrs.dim);
   for (size_t i = 0; i < base.n; ++i) {
     for (uint32_t a = 0; a < attrs.dim; ++a)
