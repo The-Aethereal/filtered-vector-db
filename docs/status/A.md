@@ -6,12 +6,11 @@
 **Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21)
 
 ## Now
-Days 0–18 engineering DONE (2026-12-21). Gates 0–3 PASS. README, results, DESIGN/FR table/interview prep/CHANGELOG refreshed with final numbers. Handoff for a new agent session: docs/agent/HANDOFF.md.
+Paper search measured on 100k arXiv papers, demo recorded, README cleanups done, version 1.0.0 (2026-12-26). Details: docs/agent/HANDOFF.md.
 
 ## Next
-- Paper-search demo (last missing VectorForge item): human downloads arXiv metadata, runs docs/arxiv_dataset.md; agent then tests tools/paper_search end to end.
-- Small cleanups: CLI `stats` vector counts; paper_search prints chosen strategy; metric in WAL-only DBs; chart colour consistency.
-- Day 19–20 (human): demo video (docs/DEMO_VIDEO.md), teach-back, mock interviews (docs/INTERVIEW_PREP.md), v1.0 tag, VectorForge submission (deadline 2027-01-20). Optional: Gate 3 on A's machine from a fresh clone.
+- Gate 3 on Prajna (IITB) from a fresh clone; then RELEASE_CHECKLIST, tag v1.0, GitHub release.
+- Human: VectorForge submission (deadline 2027-01-20).
 
 ## Day checklist
 - [x] Gate 3 REPRODUCED (2026-12-21): recall Δ 0.0000 on all 6 reference points, QPS within ±16 %
@@ -34,9 +33,10 @@ Days 0–18 engineering DONE (2026-12-21). Gates 0–3 PASS. README, results, DE
 - Earlier: Day 5 SIFT100k efC=200 = hnswlib (0.9958 @100, d̄0 19.75); SIFT1M 0.981 @ef=100
 
 ## Blockers / open questions
-- No cluster access (A and B). Frozen headers were written by Claude — A should confirm or request changes before Day 3.
+- Prajna login details (hostname, port, user, VPN) needed from the human for Gate 3 on a second machine.
 
 ## Log (newest first, max 8)
+- 2026-12-26 day19: SearchStats::strategy, one chart style (e42bd0c); arXiv eval; demo
 - 2026-12-21 day17: Gate 3 REPRODUCED; docs refreshed; handoff written
 - 2026-12-21 day16: final benchmarks + README; fixes found by them: O(|S|) per-query bitset (up to 25× on SIFT1M), planner probe cost
 - 2026-12-20 days 10–18: 44 parallel subagent branches + integration (prefetch, SIMD dispatch, planner v1/v2, deletes, compaction, locking, CLI, C API, fuzz, docs)
@@ -44,4 +44,3 @@ Days 0–18 engineering DONE (2026-12-21). Gates 0–3 PASS. README, results, DE
 - 2026-12-20 day07: VecDB v0 + Gate 1 test + tools/gate1 (Sonnet subagent, reviewed; poison fix)
 - 2026-12-20 day06: WalReader + ReplayWal + reader-rule tests (by Claude for B)
 - 2026-12-20 day05: DONE — SIFT100k efC=200 matches hnswlib (0.9958 @100, d̄0 19.75)
-- 2026-12-20 day05: heuristic selection (connect + shrink), graph_diag results JSON (by Claude for B)

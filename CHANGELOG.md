@@ -16,6 +16,8 @@ Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`). The version string is `1.0.0`.
 
 ### Added
 
+- **Day 19:** paper search measured on 100,000 arXiv papers (`results/arxiv/`): recall@10 0.996 at
+  0.31 ms unfiltered, 0.986–0.999 with filters.
 - **Day 19:** `SearchStats::strategy` reports the strategy that ran (the planner's choice under
   `auto`); `vecdb search` and `paper_search` print it. `vecdb stats` prints live and deleted vector
   counts. `paper_search` prints the latency of each query and has an `--eval` mode (recall@10 and

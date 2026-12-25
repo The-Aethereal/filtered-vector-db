@@ -1,22 +1,25 @@
-# Handoff — state at 2026-12-21 (for a fresh agent session)
+# Handoff — state at 2026-12-26 (for a fresh agent session)
 
 Read this, then `AGENTS.md` (reading protocol) and `docs/status/B.md`. Don't re-read anything else unless the task needs it.
 
 ## Who does what
-- The agent is project lead and acts as **both A and B** (partner A is away). Commits: `dayNN-<A|B>: ...`; push straight to `main`. Tag pushes are refused — the human tags.
-- Make routine decisions yourself (licences, dependencies, small interface changes); ask only before destructive actions.
-- Use cheaper subagents (Sonnet/Haiku) for well-specified work; review their output. Avoid fixed `sleep`s.
-- Before every push: `./scripts/check.sh debug` + `asan` + a Clang build; then confirm GitHub CI is green.
-- Real-data runs (SIFT, 7.6 GB RAM WSL laptop) are the human's: give exact command blocks from the repo root, ask for a tarball/last lines back. Keep stdout line-buffered; warn against duplicate `nohup` jobs (`jobs` first) and an exported `OUT`.
-- End of each working day: upload one `git archive` zip named `vecdb-YYYY-MM-DD-<tag>.zip` to the Google Drive folder `vecdb-agent-kit`.
+- The agent is the sole engineer and acts as **both A and B**. Commits: `dayNN-<A|B>: ...`; push straight to `main`; the agent also pushes the `v1.0` tag.
+- Make routine decisions yourself (dependencies, small interface changes, file layout); ask only for what a human alone can provide (logins, keys, approvals).
+- Before every push: `./scripts/check.sh debug` + `asan` + a Clang build; then confirm GitHub CI is green. Never weaken or skip tests.
+- The IITB machine (Prajna) may be used over ssh for heavy runs: rules in `docs/cluster.md`. No fixed sleeps; poll.
 
 ## State
-- Days 0–18 engineering done; **Gates 0–3 PASS**; ~214 tests green on gcc/clang × debug/asan/release + tsan subset.
-- Final results: `results/final/2026-12-20/` (summary.md, plots); README is written from them.
-  Headlines: SIFT100k recall 0.9958 @ef=100 (= hnswlib), SIFT1M 0.981; filtered up to 152× brute force; auto planner (v2) within 0.75–0.98 of the best fixed strategy on SIFT1M; kill -9 / power-loss loops 0 violations.
-- Gate 3: `scripts/reproduce.sh` vs `results/reference/repro_reference.json` (recall Δ 0.0000 on all 6 points).
+- Gates 0–3 PASS (Gate 3 so far on the reference laptop only); 225 tests green on gcc/clang × debug/asan/release + tsan subset.
+- Benchmarks: `results/final/2026-12-20/` (SIFT), `results/arxiv/2026-12-26_d100k.md` (paper search). README is written from them.
+- Demo: `docs/demo.gif` / `.mp4`, recorded from real output by `scripts/record_demo.py`.
+- Version string 1.0.0; WAL header v2 (ADR 0013).
 
 ## Left to do
-1. **Paper-search demo** (the last missing VectorForge item): the human gets arXiv metadata and runs `docs/arxiv_dataset.md` (needs `sentence-transformers`); then test `tools/paper_search` end to end and add it to README + demo script.
-2. Cleanups: CLI `stats` lacks vector counts; `paper_search` doesn't print the chosen strategy; metric not recorded in WAL-only DBs; Pareto vs QPS chart colours differ; README demo-video link TODO.
-3. Human (Days 19–20): demo video (`docs/DEMO_VIDEO.md`), teach-back with A, mock interviews (`docs/INTERVIEW_PREP.md`), `git tag v1.0` + push, VectorForge submission by **2027-01-20**. Optional: Gate 3 on A's machine from a fresh clone.
+1. Gate 3 on Prajna from a fresh clone (`fetch_sift.sh`, `make_derived.sh sift100k`, `reproduce.sh`): recall within ±0.005 of the reference. Needs the login details from the human. Record it in `docs/GATES.md`, `docs/cluster.md` and the README.
+2. `docs/RELEASE_CHECKLIST.md`, tag `v1.0`, GitHub release.
+3. Human: VectorForge submission form by **2027-01-20**; a narrated video only if wanted (`docs/DEMO_VIDEO.md`).
+
+## Pitfalls
+- A global git `insteadOf` rule that rewrites https GitHub URLs to ssh makes FetchContent hang if ssh to GitHub is not set up. Use a separate `GIT_CONFIG_GLOBAL`.
+- CRoaring writes into its source directory at configure time: don't share one `FETCHCONTENT_SOURCE_DIR_ROARING` between builds configured at the same moment.
+- The power-loss tests wait on fsync, not CPU: a full `check.sh` takes several minutes on a busy disk. `CTEST_PARALLEL_LEVEL=5` helps.

@@ -7,10 +7,14 @@ A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap f
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
 right one per query.
 
-Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence. Demo video: coming (see
-[Project status](#project-status)).
+Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence.
 
-**At a glance:** ~5.4k lines of engine C++, ~6.3k lines of tests (214 tests), ~3.5k lines of tools;
+![Terminal demo: load, filtered search, kill -9 test, arXiv paper search](docs/demo.gif)
+
+*One-minute terminal demo ([MP4](docs/demo.mp4)): real commands and output, only waiting time is shortened
+([how it is recorded](scripts/record_demo.py)).*
+
+**At a glance:** ~5.5k lines of engine C++, ~6.4k lines of tests (225 tests), ~3.4k lines of tools;
 dependencies are CRoaring (bitmaps) and GoogleTest/Google Benchmark only. Recall@10 0.9958 on SIFT100k
 (identical to hnswlib), 0.981 on SIFT1M; filtered search up to 152× brute force; 0 acknowledged
 writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
@@ -18,12 +22,13 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 **Contents:** [Project status](#project-status) · [The chart](#the-chart) ·
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Durability](#durability-guarantees) ·
 [Methodology](#benchmark-methodology) · [Results](#results-and-findings) ·
+[Paper search](#application-arxiv-paper-search) ·
 [Testing and reproducibility](#testing-and-reproducibility) · [Repository guide](#repository-guide) ·
 [Limitations](#limitations-and-next-steps)
 
 ## Project status
 
-*As of 22 Dec 2026: engineering complete (roadmap days 0–18); paused until early January.*
+*As of 26 Dec 2026: engineering, paper search and demo complete; second-machine check and release tag left.*
 
 | Gate | What it checks | Result |
 |---|---|---|
@@ -37,16 +42,16 @@ strategies and a planner (v2), WAL + snapshots + crash recovery, deletes and com
 (AVX2/NEON), concurrent readers, CLI, C API + Python bindings, final benchmarks on SIFT100k and
 SIFT1M, design docs and ADRs.
 
-Still to do before submission:
+Added since: paper search measured on 100,000 arXiv papers ([results](#application-arxiv-paper-search)),
+a recorded terminal demo, the metric recorded in the WAL header, vector counts in `vecdb stats`, and the
+planner's choice in every search output.
 
-- [ ] **Paper-search demo** (last VectorForge item): code is ready (`tools/paper_search.cc`,
-      `scripts/arxiv/`); needs the arXiv metadata download and embedding run
-      ([docs/arxiv_dataset.md](docs/arxiv_dataset.md)).
-- [ ] Demo video ([script](docs/DEMO_VIDEO.md)) and its link here.
-- [ ] Small cleanups: vector counts in `vecdb stats`; `paper_search` prints the chosen strategy;
-      metric recorded in WAL-only databases; consistent chart colours; version bump to 1.0.0.
-- [ ] Optional: Gate 3 on a second machine from a fresh clone; NEON kernels on real ARM hardware.
+Still to do before v1.0:
+
+- [ ] Gate 3 on a second machine from a fresh clone.
 - [ ] Tag `v1.0`, submit to VectorForge (by 20 Jan 2027).
+
+Not tested: NEON kernels on real ARM hardware.
 
 Resuming work: [docs/agent/HANDOFF.md](docs/agent/HANDOFF.md) (state, rules, next steps),
 [docs/status/](docs/status/) (per-person status), [CHANGELOG.md](CHANGELOG.md).
@@ -228,9 +233,44 @@ global selectivity.
 5. A code review found that truncating a torn WAL tail was never fsynced, so a second crash could
    resurrect the torn bytes; the fault-injection filesystem now models truncate durability.
 
+## Application: arXiv paper search
+
+`paper_search` answers questions over 100,000 arXiv papers (title + abstract, embedded with
+`all-MiniLM-L6-v2`, 384-d, cosine), with filters on category, year, month and archive:
+
+```console
+$ python3 scripts/arxiv/ask.py "graph neural networks for molecules" --k 3 \
+      --db data/arxiv/db100k --data data/arxiv/d100k --filter "category=cs.LG year>=2020"
+--- without filter ---
+strategy: post (chosen by the planner) | 0.37 ms | dist_comps=1298 hops=112
+ 1. [0.2365] GemNet: Universal Directional Graph Neural Networks for Molecules [physics.comp-ph 2021-06, ...]
+ 2. [0.2576] Graph neural networks to learn joint representations of disjoint molecular graphs [cs.CE 2022-10, ...]
+ 3. [0.2612] Incompleteness of graph neural networks for points clouds in three dimensions [stat.ML 2022-01, ...]
+--- with filter ---
+strategy: strict (chosen by the planner) | 0.24 ms | dist_comps=776 hops=112
+ 1. [0.2903] FragNet: A Graph Neural Network for Molecular Property Prediction with Four Levels of ... [cs.LG 2024-10, ...]
+ 2. [0.3150] GraphXForm: Graph transformer for computer-aided molecular design [cs.LG 2024-11, ...]
+ 3. [0.3202] A graph representation of molecular ensembles for polymer property prediction [cs.LG 2022-05, ...]
+```
+
+Measured on 1,000 held-out papers as queries against exact ground truth (one laptop core):
+
+| filter | papers passing | recall@10 | planner, mean | exact scan, mean |
+|---|---|---|---|---|
+| none | 100,000 | 0.996 | **0.31 ms** | 11.3 ms |
+| year ≥ 2022 | 48,733 | 0.991 | **0.33 ms** | 8.2 ms |
+| category = cs.LG | 8,302 | 0.986 | 0.96 ms | 0.97 ms |
+| category = cs.CV, year ≥ 2022 | 6,209 | 0.992 | 0.58 ms | 0.57 ms |
+| category = math.CO | 3,026 | 0.999 | 0.24 ms | 0.21 ms |
+
+The planner is 25–37× faster than scanning when most papers pass. When a filter leaves under 10 % of the
+corpus, a scan is already fast; the planner picks it for most queries and matches it to within 25 %.
+All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d100k.md); how to build it:
+[docs/arxiv_dataset.md](docs/arxiv_dataset.md) (no login needed).
+
 ## Testing and reproducibility
 
-- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 214 unit/integration
+- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 225 unit/integration
   tests. CI runs GCC and Clang × debug / ASan / release, a ThreadSanitizer subset for the
   concurrency tests, and a format check on every push.
 - Differential tests against brute force and Python ground truth; WAL and snapshot fuzzing;
