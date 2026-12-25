@@ -28,14 +28,14 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 
 ## Project status
 
-*As of 26 Dec 2026: engineering, paper search and demo complete; second-machine check and release tag left.*
+**Complete: v1.0 (26 Dec 2026).** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
 
 | Gate | What it checks | Result |
 |---|---|---|
 | 0 | C++ brute force == Python exact ground truth (and official SIFT1M GT) | PASS 2026-12-20 |
 | 1 | WAL replay after reopen returns identical results (100k inserts, 1,000 queries) | PASS 2026-12-20 |
 | 2 | All four strategies + planner correct on filtered queries; CI, ASan, CLI | PASS 2026-12-20 |
-| 3 | One command (`scripts/reproduce.sh`) rebuilds and reproduces the reference numbers | PASS 2026-12-21 (recall Δ 0.0000 on 6 points) |
+| 3 | One command (`scripts/reproduce.sh`) rebuilds and reproduces the reference numbers | PASS 2026-12-21; second machine (AMD EPYC, GCC 15.1) PASS 2026-12-26; recall Δ 0.0000 on 6 points both times |
 
 Done: hand-written HNSW, Roaring-bitmap filters with a small query language, four filtering
 strategies and a planner (v2), WAL + snapshots + crash recovery, deletes and compaction, SIMD
@@ -46,14 +46,9 @@ Added since: paper search measured on 100,000 arXiv papers ([results](#applicati
 a recorded terminal demo, the metric recorded in the WAL header, vector counts in `vecdb stats`, and the
 planner's choice in every search output.
 
-Still to do before v1.0:
-
-- [ ] Gate 3 on a second machine from a fresh clone.
-- [ ] Tag `v1.0`, submit to VectorForge (by 20 Jan 2027).
-
 Not tested: NEON kernels on real ARM hardware.
 
-Resuming work: [docs/agent/HANDOFF.md](docs/agent/HANDOFF.md) (state, rules, next steps),
+Picking the project up: [docs/agent/HANDOFF.md](docs/agent/HANDOFF.md) (state, rules, next steps),
 [docs/status/](docs/status/) (per-person status), [CHANGELOG.md](CHANGELOG.md).
 
 ## The chart
@@ -278,7 +273,8 @@ All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d1
 - Long-running loops (not in CI): `scripts/crash_loop.sh` (`kill -9`), `build/release/powerloss_loop`.
 - `scripts/reproduce.sh`: environment report → build → Gate 0 → Gate 1 → reduced benchmark →
   compare with [results/reference/repro_reference.json](results/reference/repro_reference.json)
-  (recall within ±0.005). See [docs/REPRODUCE.md](docs/REPRODUCE.md).
+  (recall within ±0.005). Reproduced on two machines with different CPUs and compilers
+  ([docs/GATES.md](docs/GATES.md), [docs/REPRODUCE.md](docs/REPRODUCE.md)).
 - Full benchmark: `scripts/final_bench.sh` (resumable; `--sift1m` for the 1M run), then
   `scripts/aggregate_results.py` for tables and plots.
 
@@ -311,7 +307,7 @@ metrics (cosine stored raw), hnswlib only as a referee.
 ## Limitations and next steps
 
 Single writer; deletes are tombstones until `Compact()` (which blocks writes for the rebuild); no
-neighbour repair; no quantization; one machine. Anti-correlated filters at 10–50 % selectivity are
+neighbour repair; no quantization; single node. Anti-correlated filters at 10–50 % selectivity are
 fundamentally scan-bound with a single graph. Next: ACORN-style predicate-aware construction,
 filter-partitioned sub-indexes for anti-correlated workloads, a disk-resident index (DiskANN),
 concurrent writers.

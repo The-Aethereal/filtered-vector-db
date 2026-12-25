@@ -8,17 +8,17 @@ Deadline: VectorForge submission by **20 Jan 2027**.
 
 ## 2. Version
 - [x] `version()`, `CMakeLists.txt` and `Smoke.Version` say `1.0.0`.
-- [ ] `CHANGELOG.md`: `[Unreleased]` moved under `## [1.0.0] - YYYY-MM-DD`.
+- [x] `CHANGELOG.md`: `[Unreleased]` moved under `## [1.0.0] - YYYY-MM-DD`.
 
 ## 3. Evidence
-- [ ] Gate 3 from a fresh clone on a second machine, recorded in `docs/GATES.md`.
+- [x] Gate 3 from a fresh clone on a second machine, recorded in `docs/GATES.md`.
 - [x] Every README number points to a file in `results/` or a gate.
 - [x] FR1–FR10 done in `docs/FR_TABLE.md`.
 - [x] Demo recorded and linked from the README (`docs/demo.gif`, `docs/demo.mp4`).
 - [x] `LICENSE` (MIT) present; repository public.
 
 ## 4. Release
-- [ ] README "Project status" marked complete.
+- [x] README "Project status" marked complete.
 - [ ] GitHub CI green on the commit to be tagged.
 - [ ] `git tag -a v1.0 -m "vecdb 1.0.0"`, `git push origin v1.0`, GitHub release with the key results.
 

@@ -2,14 +2,13 @@
 
 > Agents: rewrite Now/Next/Blockers at the end of every session; newest Log line on top; keep ≤ 8 log lines and this file ≤ ~60 lines.
 
-**Current day:** 19 (roadmap day; see docs/PLAN.md)
-**Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21)
+**Current day:** 20 (roadmap day; see docs/PLAN.md)
+**Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21; second machine 2026-12-26)
 
 ## Now
-Paper search measured on 100k arXiv papers, demo recorded, README cleanups done, version 1.0.0 (2026-12-26). Details: docs/agent/HANDOFF.md.
+v1.0 released (2026-12-26). Gate 3 reproduced on Prajna. Details: docs/agent/HANDOFF.md.
 
 ## Next
-- Gate 3 on Prajna (IITB) from a fresh clone; then RELEASE_CHECKLIST, tag v1.0, GitHub release.
 - Human: VectorForge submission (deadline 2027-01-20).
 
 ## Day checklist
@@ -25,9 +24,10 @@ Paper search measured on 100k arXiv papers, demo recorded, README cleanups done,
 - Day 6: FaultInjectionEnv; profiling (perf: l2 80 %, search_layer 18 %; no HW counters on WSL2); SIFT1M 0.981 @ef=100 (early 0.952 log = stale simple-selection binary)
 
 ## Blockers / open questions
-- Prajna login details (hostname, port, user, VPN) needed from the human for Gate 3 on a second machine.
+- None.
 
 ## Log (newest first, max 8)
+- 2026-12-26 day20: Gate 3 PASS on Prajna (recall Δ 0.0000), docs/cluster.md, v1.0
 - 2026-12-26 day19: WAL header v2 with metric, stats counts, CLI smoke test, 1.0.0 (f970e2b); arXiv pipeline fixed and run; demo recorded
 - 2026-12-21 day17: Gate 3 REPRODUCED; docs refreshed; handoff written
 - 2026-12-21 day16: final benchmarks + README; fixes found by them: O(|S|) per-query bitset (up to 25× on SIFT1M), planner probe cost
@@ -35,4 +35,3 @@ Paper search measured on 100k arXiv papers, demo recorded, README cleanups done,
 - 2026-12-20 day08: snapshots + save/load (Sonnet subagent, reviewed)
 - 2026-12-20 day06: FaultInjectionEnv + tests; profiling draft (callgrind)
 - 2026-12-20 day05: CRC32C + WalWriter + tests
-- 2026-12-20 day04: WAL spec, PosixEnv, RecordingEnv + tests

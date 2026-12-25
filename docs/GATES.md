@@ -9,7 +9,7 @@ one sentence of why in `docs/adr/`.
 | 0 | 2 | PASS 2026-12-20 (sift100k; official SIFT1M GT match 1.0000) |
 | 1 | 7 | PASS 2026-12-20 (sift100k) |
 | 2 | 12 | PASS 2026-12-20 (sift100k; permissive s=1% 1.000 after budget→Pre fallback) |
-| 3 | 17 | PASS 2026-12-21 (reproduce.sh, recall Δ 0.0000 on 6 points; same machine) |
+| 3 | 17 | PASS 2026-12-21; second machine PASS 2026-12-26 (Prajna, AMD EPYC, GCC 15.1): recall Δ 0.0000 on 6 points |
 
 ## Gate 0 — measuring stick is right (Day 2)
 - Criterion: C++ brute force on 100 filtered queries equals the Python (GPU-free) ground truth.
@@ -46,7 +46,7 @@ Criteria (docs/roadmap/day-12.md):
 - If still behind: take cuts 4–7 (thread/sync mini-benchmarks, planner v2, compaction,
   anti-correlated regime) and record each in `docs/adr/0002-scope.md`.
 
-## Gate 3 — reproducibility (Day 17): PASS (same machine), 2026-12-21
+## Gate 3 — reproducibility (Day 17): PASS 2026-12-21, second machine PASS 2026-12-26
 One command (`scripts/reproduce.sh`) rebuilds from the commit, runs Gate 0 + Gate 1 + a reduced
 benchmark, and compares with `results/reference/repro_reference.json` (recall within ±0.005; QPS
 reported, not gated).
@@ -58,7 +58,21 @@ reported, not gated).
   all 6 points → **REPRODUCED**. QPS was 1–37 % below the reference; an alternating run of the commits
   before and after the change (95af02e, a2bdeb9; one core, 9 repetitions) differs by at most 2.2 %
   best-of-9, so the gap is machine state, not code.
-- Open: the same commands on a second machine (Prajna, IITB).
+- **Second machine, 2026-12-26** (Prajna, IIT Bombay; commit a2bdeb9, fresh clone, `a40` node, 16 of its
+  cores, no GPU; `scripts/slurm/gate3_prajna.sbatch`): 2× AMD EPYC 7313, GCC 15.1.0, Rocky Linux 8.10,
+  against the reference i9-13900H, GCC 13.3, WSL2. `fetch_sift.sh` read the original archive from a local
+  copy (ftp is blocked there; sizes verified); k-means, attributes and ground truth were recomputed (52 s).
+  Gate 0 PASS; Gate 1 PASS (100k inserts with fsync per record 27.7 s, replay 13.8 s, 1000 queries
+  identical); `reproduce.sh` 166 s → **REPRODUCED**. All 225 tests pass there too.
+
+| point (sift100k, ef=100) | reference recall | Prajna recall | Δ | reference QPS | Prajna QPS |
+|---|---|---|---|---|---|
+| permissive, correlated, 10 % | 0.9945 | 0.9945 | 0.0000 | 8,441 | 9,642 |
+| permissive, independent, 10 % | 1.0000 | 1.0000 | 0.0000 | 1,607 | 1,688 |
+| post, independent, 50 % | 0.9940 | 0.9940 | 0.0000 | 8,176 | 10,223 |
+| pre, anti-correlated, 1 % | 1.0000 | 1.0000 | 0.0000 | 29,721 | 33,002 |
+| strict, independent, 10 % | 0.5790 | 0.5790 | 0.0000 | 7,680 | 9,113 |
+| strict, independent, 1 % | 1.0000 | 1.0000 | 0.0000 | 35,286 | 35,299 |
 
 ## Never cut
 Hand-written HNSW checked against brute force; WAL + recovery + kill -9 harness; four strategies

@@ -38,27 +38,24 @@ Results and logs go to `results/repro/<date>_<commit>/` (not part of the referen
 200 queries, i9-13900H laptop). To replace them, run `./scripts/reproduce.sh --bless` on the reference
 machine, review the diff and commit it.
 
-## Hardware / software table (fill in per run, copy from `$OUT/env.md`)
+## Machines
 
 | Item | Reference machine | Reproduction machine |
 |---|---|---|
-| Date / commit | | |
-| CPU model, cores | | |
-| RAM | | |
-| OS / kernel (WSL?) | | |
-| Compiler, CMake | | |
-| Python, numpy, torch | | |
-| GPU (k-means / GT) | | |
-| Build type / SIMD | RelWithDebInfo / see `env.md` | |
+| Date / commit | 2026-12-21 / b0c20e4 | 2026-12-26 / a2bdeb9 |
+| CPU | Intel i9-13900H laptop | 2× AMD EPYC 7313, 16 cores allocated |
+| RAM | 7.6 GB (WSL) | 503 GB (32 GB allocated) |
+| OS | WSL2 Ubuntu 24.04 | Rocky Linux 8.10 |
+| Compiler, CMake | GCC 13.3, 3.28 | GCC 15.1.0, 4.5.1 |
+| Build type / SIMD | RelWithDebInfo, AVX2 + FMA | RelWithDebInfo, AVX2 + FMA |
+| Recall Δ on the 6 points | reference | 0.0000 |
 
-## Expected runtimes (sift100k, laptop CPU, rough; update after the first real run)
+## Measured runtimes (sift100k)
 
-| Step | Time |
-|---|---|
-| Fetch SIFT1M (~160 MB download) | 1-5 min |
-| Derived data (k-means, attrs, GT) | 3-5 min (`README_data.md`) |
-| Release build | 2-5 min |
-| Gate 0 | < 2 min |
-| Gate 1 | 1-3 min |
-| Reduced benchmark (6 points, each builds an HNSW over 100k) | 5-10 min |
-| Total | ~15-30 min |
+| Step | Laptop (WSL2, slow fsync) | Prajna (16 cores) |
+|---|---|---|
+| Fetch SIFT1M (160 MB) | 78 s | 3 s (local copy) |
+| Derived data (k-means, attrs, GT) | 66 s | 52 s |
+| `reproduce.sh` (build, Gates 0 and 1, 6 benchmark points) | 1,120 s | 166 s |
+
+Gate 1 fsyncs 100,000 inserts one by one, so disk sync speed decides most of the difference.

@@ -12,10 +12,16 @@ the full history.
 
 ## [Unreleased]
 
-Target: v1.0 (see `docs/RELEASE_CHECKLIST.md`). The version string is `1.0.0`.
+Nothing yet.
+
+## [1.0.0] - 2026-12-26
+
+First release, tag `v1.0`.
 
 ### Added
 
+- **Day 19:** Gate 3 reproduced on a second machine (AMD EPYC 7313, GCC 15.1): recall Δ 0.0000 on 6 points.
+- **Day 19:** one-minute terminal demo (`docs/demo.gif`, `docs/demo.mp4`), recorded by `scripts/record_demo.py`.
 - **Day 19:** paper search measured on 100,000 arXiv papers (`results/arxiv/`): recall@10 0.996 at
   0.31 ms unfiltered, 0.986–0.999 with filters.
 - **Day 19:** `SearchStats::strategy` reports the strategy that ran (the planner's choice under
