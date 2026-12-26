@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -52,6 +53,15 @@ bool ParseWalName(const std::string& n, uint64_t* lsn) {
     return false;
   return std::from_chars(digits.data(), digits.data() + digits.size(), *lsn).ec == std::errc();
 }
+
+// A NaN distance breaks the ordering every search relies on. A finite squared length rules it out:
+// it means no NaN or infinite component, and no dot product that overflows to inf - inf.
+bool UsableVector(std::span<const float> v) {
+  float s = 0;
+  for (float x : v) s += x * x;
+  return std::isfinite(s);
+}
+constexpr char kBadVector[] = "has a NaN, infinite or too large component";
 
 }  // namespace
 
@@ -122,8 +132,10 @@ struct VecDB::Impl {
     return Status::OK();
   }
 
-  // Recorded in every WAL header, so a DB without a snapshot also refuses the wrong metric.
+  // Recorded in every WAL header, so a DB without a snapshot also refuses the wrong metric or
+  // attribute names.
   uint16_t metric_tag() const { return static_cast<uint16_t>(opts.metric); }
+  uint32_t schema_tag() const { return schema_crc(opts.schema); }
 
   // Empty in-memory state (before a recovery attempt).
   void Reset() {
@@ -182,7 +194,9 @@ struct VecDB::Impl {
     if (!mrd.done()) return bad("bad db meta section");
     if (dim != opts.dim) return mismatch("snapshot dim differs from Options::dim");
     if (metric != static_cast<uint32_t>(opts.metric)) return mismatch("snapshot metric differs");
-    if (n_attrs != opts.schema.attrs.size()) return mismatch("snapshot schema differs");
+    if (n_attrs != opts.schema.attrs.size() ||
+        std::get<std::unique_ptr<MetadataStore>>(mr)->schema().attrs != opts.schema.attrs)
+      return mismatch("snapshot attribute names or their order differ from Options::schema");
     if (lsn != r.last_lsn()) return bad("db meta lsn differs from snapshot header");
     auto idx = std::move(std::get<std::unique_ptr<HnswIndex>>(ir));
     if (n != idx->size() || r.size(kSecDbIdMap) != n * 8) return bad("snapshot node count differs");
@@ -219,7 +233,8 @@ struct VecDB::Impl {
       return ApplyRemove(rec.id);
     };
     WalReplayResult res;
-    Status s = ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res, metric_tag());
+    Status s =
+        ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res, metric_tag(), schema_tag());
     if (s.ok()) last_lsn = res.last_lsn;
     return s;
   }
@@ -301,6 +316,7 @@ struct VecDB::Impl {
 
   Status Validate(std::span<const float> v, std::span<const AttrValue> attrs) const {
     if (v.size() != opts.dim) return Status::InvalidArgument("vector size != dim");
+    if (!UsableVector(v)) return Status::InvalidArgument(std::string("vector ") + kBadVector);
     if (attrs.size() > kMaxAttrs) return Status::InvalidArgument("too many attributes");
     for (size_t i = 0; i < attrs.size(); ++i) {
       if (attrs[i].attr >= opts.schema.attrs.size())
@@ -353,6 +369,7 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
   if (opts.schema.attrs.size() > kMaxAttrs)
     return Status::InvalidArgument("schema has more than kMaxAttrs (16) attributes");
   if (opts.dir.empty()) return Status::InvalidArgument("dir must not be empty");
+  if (Status s = validate_hnsw_params(opts.hnsw); !s.ok()) return s;
   const DistFn dist = dist_for(opts.metric, detect_simd());
   if (dist == nullptr) return Status::InvalidArgument("unknown metric");
 
@@ -379,7 +396,7 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
 
   // Always a NEW segment (never append to an old one).
   auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(next_lsn), opts.dim,
-                             next_lsn, opts.sync, impl->metric_tag());
+                             next_lsn, opts.sync, impl->metric_tag(), impl->schema_tag());
   if (is_error(w)) return std::get<Status>(w);
   impl->wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
   impl->wal_first_lsn = next_lsn;
@@ -437,6 +454,7 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
   auto lock = d.ReadLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
   if (q.size() != d.opts.dim) return Status::InvalidArgument("query size != dim");
+  if (!UsableVector(q)) return Status::InvalidArgument(std::string("query ") + kBadVector);
 
   std::vector<std::pair<VecId, float>> out;
   if (d.live.isEmpty() || k == 0) return out;  // everything is a tombstone: nothing to return
@@ -485,8 +503,9 @@ Status VecDB::Checkpoint() {
   // (3) New segment at last_lsn + 1 (Create: header Sync, SyncDir). Skipped if the open segment
   //     has no records yet (same file name). A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
-    auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
-                               d.opts.dim, d.last_lsn + 1, d.opts.sync, d.metric_tag());
+    auto w =
+        WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1), d.opts.dim,
+                          d.last_lsn + 1, d.opts.sync, d.metric_tag(), d.schema_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();
@@ -502,7 +521,7 @@ Status VecDB::Checkpoint() {
 // deterministic) with new dense NodeIds. The new snapshot (rename + SyncDir) is the commit point:
 // a crash before it recovers the old snapshot + WAL, a crash after it recovers the compacted
 // snapshot. The WAL rotation afterwards only bounds replay. The whole rebuild runs under the lock.
-// Note: an attribute never set on a node is stored as an explicit 0 in the new metadata.
+// Attributes never set on a node stay unset, so no filter changes its result.
 Status VecDB::Compact() {
   Impl& d = *impl_;
   std::lock_guard<std::mutex> wl(d.writer_mutex);
@@ -523,12 +542,14 @@ Status VecDB::Compact() {
   std::unordered_map<VecId, NodeId> i2n;
   roaring::Roaring nlive;
   n2i.reserve(d.live.cardinality());
-  std::vector<AttrValue> attrs(d.opts.schema.attrs.size());
+  std::vector<AttrValue> attrs;
   for (uint32_t old : d.live) {  // ascending NodeId
     const NodeId n = nindex->insert(d.index->vector(old));
     if (n != n2i.size()) return Status::Corruption("compaction: node id out of sync");
-    for (size_t a = 0; a < attrs.size(); ++a)
-      attrs[a] = AttrValue{static_cast<AttrId>(a), d.meta->get(old, static_cast<AttrId>(a))};
+    attrs.clear();
+    for (size_t i = 0; i < d.opts.schema.attrs.size(); ++i)
+      if (const auto a = static_cast<AttrId>(i); d.meta->has(old, a))
+        attrs.push_back({a, d.meta->get(old, a)});
     nmeta->put(n, attrs);
     n2i.push_back(d.node_to_id[old]);
     i2n.emplace(d.node_to_id[old], n);
@@ -550,8 +571,9 @@ Status VecDB::Compact() {
   }
   // (4) WAL rotation, as in Checkpoint. A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
-    auto w = WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1),
-                               d.opts.dim, d.last_lsn + 1, d.opts.sync, d.metric_tag());
+    auto w =
+        WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1), d.opts.dim,
+                          d.last_lsn + 1, d.opts.sync, d.metric_tag(), d.schema_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();

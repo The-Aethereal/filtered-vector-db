@@ -56,15 +56,4 @@ LocalProbe probe_local(const HnswIndex& idx, const float* q, const roaring::Roar
   return r;
 }
 
-Strategy choose_v2(double global_s, double local_s, double dbar, size_t k) {
-  if (global_s < kPreFilterCutoff) return Strategy::Pre;
-  const double s = local_s >= 0.0 ? local_s : global_s;
-  const double d = dbar * s;
-  if (d < 1.0) return Strategy::Pre;
-  if (s * dbar * dbar < static_cast<double>(k)) return Strategy::Pre;
-  if (s >= 0.5 && global_s >= 0.2) return Strategy::Post;
-  if (d >= 8.0) return Strategy::TraverseStrict;
-  return Strategy::TraversePermissive;
-}
-
 }  // namespace vecdb

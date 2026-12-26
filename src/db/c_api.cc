@@ -1,12 +1,11 @@
 #include "vecdb/c_api.h"
 
-#include <charconv>
 #include <memory>
 #include <new>
 #include <string>
-#include <string_view>
 #include <vector>
 
+#include "meta/filter_parse.h"
 #include "vecdb/db.h"
 
 struct vecdb_handle {
@@ -22,34 +21,8 @@ thread_local std::string g_error;
 void SetError(const std::string& m) { g_error = m; }
 void SetError(const vecdb::Status& s) { g_error = s.ToString(); }
 
-std::string_view Trim(std::string_view s) {
-  while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-  while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-  return s;
-}
-
-// TODO: switch to meta/filter_parse once it lands; this accepts only "attr=value".
-vecdb::Result<vecdb::FilterExpr> ParseFilter(const vecdb_handle& h, const char* text) {
-  if (text == nullptr) return vecdb::FilterExpr{vecdb::True{}};
-  std::string_view s = Trim(text);
-  if (s.empty()) return vecdb::FilterExpr{vecdb::True{}};
-  const size_t eq = s.find('=');
-  if (eq == std::string_view::npos) {
-    return vecdb::Status::InvalidArgument("filter must be empty or attr=value");
-  }
-  const std::string_view name = Trim(s.substr(0, eq));
-  const std::string_view val = Trim(s.substr(eq + 1));
-  uint32_t v = 0;
-  const auto [p, ec] = std::from_chars(val.data(), val.data() + val.size(), v);
-  if (val.empty() || ec != std::errc() || p != val.data() + val.size()) {
-    return vecdb::Status::InvalidArgument("filter value must be an unsigned integer");
-  }
-  for (size_t i = 0; i < h.schema.attrs.size(); ++i) {
-    if (h.schema.attrs[i] == name) {
-      return vecdb::FilterExpr{vecdb::Eq{static_cast<vecdb::AttrId>(i), v}};
-    }
-  }
-  return vecdb::Status::InvalidArgument("unknown attribute in filter: " + std::string(name));
+vecdb::Result<vecdb::FilterExpr> ParseFilterText(const vecdb_handle& h, const char* text) {
+  return vecdb::ParseFilter(text == nullptr ? "" : text, h.schema);  // empty text = no filter
 }
 
 }  // namespace
@@ -172,7 +145,7 @@ int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter
       SetError("vecdb_search: bad strategy");
       return -1;
     }
-    auto f = ParseFilter(*h, filter);
+    auto f = ParseFilterText(*h, filter);
     if (vecdb::is_error(f)) {
       SetError(std::get<vecdb::Status>(f));
       return -1;

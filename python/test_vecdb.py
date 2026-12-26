@@ -42,6 +42,52 @@ class VecDBTest(unittest.TestCase):
                 with self.assertRaises(vecdb.VecDBError):
                     db.search(vec(1), 1, filter="zzz=1")
 
+    def test_compound_filters(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["year", "cat"], sync="none") as db:
+                for i in range(10):
+                    db.insert(i, vec(i), {"year": 2000 + i, "cat": i % 2})
+
+                def ids(f):
+                    return sorted(h[0] for h in db.search(vec(0), 10, filter=f))
+                self.assertEqual(ids("year BETWEEN 2001 AND 2003"), [1, 2, 3])
+                self.assertEqual(ids("cat = 1 AND year = 2001"), [1])
+                self.assertEqual(ids("NOT cat = 1 AND (year = 2002 OR year IN [2004, 2005])"), [2, 4])
+                self.assertEqual(ids(""), list(range(10)))
+                for bad in ("year >", "year = ", "nope = 1", "year = -1"):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.search(vec(0), 1, filter=bad)
+
+    def test_attribute_order_does_not_matter(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["year", "cat"], sync="none") as db:
+                db.insert(1, vec(1), {"cat": 7, "year": 2009})
+                db.insert(2, vec(2), {1: 7, 0: 2010})
+                self.assertEqual([h[0] for h in db.search(vec(1), 5, filter="cat = 7")], [1, 2])
+                self.assertEqual([h[0] for h in db.search(vec(1), 5, filter="year = 2010")], [2])
+
+    def test_out_of_range_values_are_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["year"], sync="none") as db:
+                for value in (-1, 2**32, 1.5, "7", None):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.insert(1, vec(1), {"year": value})
+                for bad_id in (-1, 2**64, 1.0):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.insert(bad_id, vec(1))
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.remove(bad_id)
+                with self.assertRaises(vecdb.VecDBError):
+                    db.insert(1, vec(1), {"month": 1})
+                with self.assertRaises(vecdb.VecDBError):
+                    db.search(vec(1), -1)
+                for bad in (float("nan"), float("inf")):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.insert(1, [bad, 0, 0, 0])
+                self.assertEqual(db.search(vec(1), 5), [])  # nothing slipped in
+                db.insert(2**64 - 1, vec(1), {"year": 2**32 - 1})
+                self.assertEqual(db.search(vec(1), 5, filter="year = 4294967295")[0][0], 2**64 - 1)
+
     def test_numpy_optional(self):
         try:
             import numpy as np

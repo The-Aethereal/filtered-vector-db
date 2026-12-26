@@ -243,6 +243,31 @@ TEST_F(WalReaderTest, HeaderVersions) {
   }
 }
 
+// Every cut and every flipped bit of a version 3 header: a short header is an empty torn segment, a
+// damaged one is never accepted as a segment with other contents.
+TEST_F(WalReaderTest, Version3HeaderCutsAndFlips) {
+  const std::string p = dir_ + "/" + wal_segment_name(1);
+  {
+    auto w = WalWriter::Create(env_.get(), p, kDim, 1, SyncPolicy::None, uint16_t{2}, 0xDEADBEEFu);
+    ASSERT_FALSE(is_error(w));
+    ASSERT_TRUE(std::get<std::unique_ptr<WalWriter>>(w)->Append(Rec(1)).ok());
+  }
+  const auto full = Bytes(p);
+  for (size_t cut = 1; cut < 32; ++cut) {
+    Put(p, std::vector<char>(full.begin(), full.begin() + static_cast<long>(cut)));
+    auto r = Open(p);
+    ASSERT_FALSE(is_error(r)) << cut;
+    EXPECT_EQ(std::get<std::unique_ptr<WalReader>>(r)->state(), TailState::TornTail) << cut;
+    EXPECT_EQ(std::get<std::unique_ptr<WalReader>>(r)->valid_bytes(), 0u) << cut;
+  }
+  for (size_t bit = 0; bit < 32 * 8; ++bit) {
+    auto b = full;
+    b[bit / 8] = static_cast<char>(b[bit / 8] ^ (1 << (bit % 8)));
+    Put(p, b);
+    EXPECT_EQ(Code(Open(p)), Status::Code::kCorruption) << bit;
+  }
+}
+
 // ---- ReplayWal ----
 
 TEST_F(WalReaderTest, ReplayChecksMetricBeforeApplying) {

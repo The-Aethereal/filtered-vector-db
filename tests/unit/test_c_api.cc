@@ -60,6 +60,25 @@ TEST(CApi, InsertSearchFilterReopen) {
   vecdb_close(h);
 }
 
+TEST(CApi, CompoundFilters) {
+  const std::string dir = TempDir("filters");
+  const char* names[] = {"parity"};
+  vecdb_handle* h = vecdb_open(dir.c_str(), kDim, 1, names, VECDB_METRIC_L2, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  InsertAll(h);
+  const float q[kDim] = {0.f, 0.f, 0.f, 0.f};
+  uint64_t ids[50];
+  float d[50];
+  EXPECT_EQ(vecdb_search(h, q, 50, "parity BETWEEN 0 AND 1", VECDB_STRATEGY_AUTO, ids, d), 50);
+  EXPECT_EQ(vecdb_search(h, q, 50, "NOT parity = 1", VECDB_STRATEGY_AUTO, ids, d), 25);
+  EXPECT_EQ(vecdb_search(h, q, 50, "parity = 0 OR parity IN [1, 9]", VECDB_STRATEGY_AUTO, ids, d),
+            50);
+  EXPECT_EQ(vecdb_search(h, q, 50, "parity = 0 AND parity = 1", VECDB_STRATEGY_AUTO, ids, d), 0);
+  EXPECT_EQ(vecdb_search(h, q, 50, "parity >", VECDB_STRATEGY_AUTO, ids, d), -1);
+  EXPECT_STRNE(vecdb_last_error(), "");
+  vecdb_close(h);
+}
+
 TEST(CApi, Errors) {
   const std::string dir = TempDir("errors");
   const char* names[] = {"a"};

@@ -16,6 +16,13 @@
 
 namespace vecdb {
 
+Status validate_hnsw_params(const HnswParams& p) {
+  if (p.M < 2 || p.M > 1024) return Status::InvalidArgument("HNSW M must be in 2..1024");
+  if (p.M0 < p.M || p.M0 > 4096) return Status::InvalidArgument("HNSW M0 must be in M..4096");
+  if (p.ef_construction < 1) return Status::InvalidArgument("HNSW ef_construction must be >= 1");
+  return Status::OK();
+}
+
 int hnsw_level_from_hash(uint64_t x, uint32_t M) {
   const double u = static_cast<double>((x >> 11) + 1) * 0x1p-53;  // in (0, 1]: ln(0) can't happen
   const double mL = 1.0 / std::log(static_cast<double>(M));
@@ -267,8 +274,8 @@ Result<std::unique_ptr<HnswIndex>> HnswIndex::load(SectionReader& r, DistFn dist
   const NodeId entry = m.u32();
   const int max_level = static_cast<int32_t>(m.u32());
   if (!m.done()) return bad("bad meta section");
-  if (dim == 0 || dim > (1u << 16) || p.M < 2 || p.M > 1024 || p.M0 < p.M || p.M0 > 4096 ||
-      n > UINT32_MAX || max_level < -1 || max_level > kMaxLevel || (n == 0) != (max_level == -1) ||
+  if (dim == 0 || dim > (1u << 16) || !validate_hnsw_params(p).ok() || n > UINT32_MAX ||
+      max_level < -1 || max_level > kMaxLevel || (n == 0) != (max_level == -1) ||
       (n > 0 && entry >= n))
     return bad("implausible parameters");
 

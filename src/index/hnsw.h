@@ -30,6 +30,10 @@ struct HnswParams {
   uint64_t seed = 42;
 };
 
+// Limits a snapshot can hold: 2 <= M <= 1024, M <= M0 <= 4096, ef_construction >= 1. VecDB::Open
+// and HnswIndex::load both use this, so a database that opens can always be loaded again.
+Status validate_hnsw_params(const HnswParams& p);
+
 // level(node) = floor(-ln(u) * mL), mL = 1/ln(M), x = splitmix64(seed ^ node),
 // u = ((x >> 11) + 1) * 0x1p-53, so u is in (0, 1] and ln(0) never happens.
 // Stateless: live builds, WAL replay and snapshot + WAL replay give every node the same level.

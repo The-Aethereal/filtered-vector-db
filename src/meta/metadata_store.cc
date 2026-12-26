@@ -51,6 +51,12 @@ uint32_t MetadataStore::get(NodeId id, AttrId a) const {
   return id < col.size() ? col[id] : 0;
 }
 
+bool MetadataStore::has(NodeId id, AttrId a) const {
+  if (a >= columns_.size() || id >= columns_[a].size()) return false;
+  const auto it = inverted_[a].find(columns_[a][id]);
+  return it != inverted_[a].end() && it->second.contains(id);
+}
+
 // Snapshot (docs/snapshot_format.md). std::map iterates by value, so the output is deterministic.
 void MetadataStore::save(SectionWriter& w) const {
   ByteWriter sc;

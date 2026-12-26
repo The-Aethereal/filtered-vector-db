@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vecdb VERSION 1.0.0 LANGUAGES C CXX)
+project(vecdb VERSION 1.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,7 +28,6 @@ add_library(vecdb_core
   src/query/strategies.cc
   src/query/planner.cc
   src/query/local_probe.cc
-  src/query/cost_table.cc
   src/meta/metadata_store.cc
   src/meta/filter_eval.cc
   src/meta/filter_parse.cc
@@ -84,12 +83,12 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_compaction.cc
     tests/unit/test_review_regressions.cc
     tests/unit/test_metrics.cc
-    tests/unit/test_cost_table.cc
     tests/unit/test_filter_parse.cc
     tests/unit/test_powerloss.cc
     tests/unit/test_c_api.cc
     src/db/c_api.cc  # also built into libvecdb_c.so; compiled here so the test can link it
     tests/unit/test_db_hardening.cc
+    tests/unit/test_input_validation.cc
     tests/unit/test_recall_check.cc
   )
   target_compile_definitions(vecdb_tests PRIVATE VECDB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
@@ -97,7 +96,7 @@ if(VECDB_BUILD_TESTS)
   vecdb_set_warnings(vecdb_tests)
   vecdb_set_sanitizers(vecdb_tests)
   include(GoogleTest)
-  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 600)  # a hang fails, never blocks forever
+  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1200)  # a hang fails, never blocks forever; fsync-bound tests need minutes on a slow disk
 endif()
 
 # ---- tools ----
@@ -170,6 +169,13 @@ if(VECDB_BUILD_TESTS)
   add_test(NAME cli_smoke COMMAND bash ${PROJECT_SOURCE_DIR}/tests/cli/cli_smoke.sh
     $<TARGET_FILE:vecdb> $<TARGET_FILE:paper_search>)
   set_tests_properties(cli_smoke PROPERTIES TIMEOUT 120)
+  # A sanitized .so cannot be loaded into a plain python3, so the binding is tested in plain builds.
+  find_package(Python3 COMPONENTS Interpreter)
+  if(Python3_FOUND AND VECDB_SANITIZE STREQUAL "")
+    add_test(NAME python_binding COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/python/test_vecdb.py)
+    set_tests_properties(python_binding PROPERTIES TIMEOUT 120
+      ENVIRONMENT "VECDB_LIB=$<TARGET_FILE:vecdb_c>")
+  endif()
 endif()
 
 # ---- micro-benchmarks ----

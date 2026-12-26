@@ -230,7 +230,8 @@ void ApplyHnswFlags(const Args& a, CliMeta* m) {
     m->M0 = 2 * m->M;
   }
   if (a.has("efc")) m->efc = static_cast<uint32_t>(ParseU64(a.get("efc"), "--efc"));
-  if (m->M < 2) Usage("--M must be >= 2");
+  if (m->M < 2 || m->M > 1024) Usage("--M must be in 2..1024");
+  if (m->efc < 1) Usage("--efc must be >= 1");
 }
 
 CliMeta CreateMeta(const Args& a, uint32_t dim, const std::vector<std::string>& attrs) {

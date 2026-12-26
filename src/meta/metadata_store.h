@@ -25,7 +25,9 @@ class MetadataStore {
   // Drops the node from every inverted bitmap (a deleted node stays in the columns, which are
   // positional). Idempotent; emptied value entries are erased so save() stays deterministic.
   void erase(NodeId);
-  uint32_t get(NodeId, AttrId) const;  // column read, for post-filter
+  uint32_t get(NodeId, AttrId) const;  // column read, for post-filter; 0 if never set
+  bool has(NodeId, AttrId) const;      // true if put() set it (and the node was not erased)
+  const Schema& schema() const { return schema_; }
   roaring::Roaring eval(const FilterExpr&, const roaring::Roaring& live) const;  // Not is vs live
   // |eval(e, live)| without materialising when cheap (Eq/In/Range/True/Not are exact, no bitmap
   // built; And/Or fall back to eval). Additive selectivity-estimate API.

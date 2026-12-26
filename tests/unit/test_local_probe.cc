@@ -96,14 +96,3 @@ TEST(LocalProbe, EmptyIndexAndEmptyFilter) {
   EXPECT_EQ(lp.passing, 0u);
   EXPECT_EQ(lp.local_s, 0.0);
 }
-
-TEST(ChooseV2, Thresholds) {
-  EXPECT_EQ(choose_v2(0.005, 0.9, 32, 10), Strategy::Pre);           // below cutoff: never probed
-  EXPECT_EQ(choose_v2(0.3, 0.01, 32, 10), Strategy::Pre);            // anti-correlated: d < 1
-  EXPECT_EQ(choose_v2(0.9, 0.9, 32, 10), Strategy::Post);            // easy filter
-  EXPECT_EQ(choose_v2(0.1, 0.3, 32, 10), Strategy::TraverseStrict);  // d = 9.6
-  EXPECT_EQ(choose_v2(0.05, 0.1, 32, 10), Strategy::TraversePermissive);  // d = 3.2
-  EXPECT_EQ(choose_v2(0.1, -1.0, 32, 10), Strategy::TraversePermissive);  // unprobed: uses global
-  EXPECT_FALSE(should_probe(0.001));
-  EXPECT_TRUE(should_probe(0.05));
-}

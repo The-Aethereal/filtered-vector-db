@@ -6,7 +6,7 @@
 #include "roaring/roaring.hh"
 #include "vecdb/version.h"
 
-TEST(Smoke, Version) { EXPECT_EQ(std::string(vecdb::version()), "1.0.0"); }
+TEST(Smoke, Version) { EXPECT_EQ(std::string(vecdb::version()), "1.0.1"); }
 
 TEST(Smoke, RoaringLinks) {
   roaring::Roaring a, b;

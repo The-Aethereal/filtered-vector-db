@@ -36,11 +36,13 @@ struct WalRecord {
 class WalWriter {
  public:
   // Creates a new segment: header written + Synced, then SyncDir, before any record is acked.
-  // `metric` (the numeric value of vecdb::Metric) is recorded in a version 2 header; without it the
-  // segment gets a version 1 header, which has no metric.
-  static Result<std::unique_ptr<WalWriter>> Create(Env*, const std::string& path, uint32_t dim,
-                                                   uint64_t first_lsn, SyncPolicy,
-                                                   std::optional<uint16_t> metric = std::nullopt);
+  // The header version follows from what is given: nothing -> 1; `metric` (the numeric value of
+  // vecdb::Metric) -> 2; `metric` and `schema_crc` (see schema_crc()) -> 3, which VecDB writes.
+  // schema_crc without metric is an InvalidArgument.
+  static Result<std::unique_ptr<WalWriter>> Create(
+      Env*, const std::string& path, uint32_t dim, uint64_t first_lsn, SyncPolicy,
+      std::optional<uint16_t> metric = std::nullopt,
+      std::optional<uint32_t> schema_crc = std::nullopt);
   Status Append(const WalRecord&);
   Status Sync();
   uint64_t last_lsn() const;  // first_lsn - 1 before any record
@@ -81,6 +83,8 @@ class WalReader {
   uint64_t file_bytes() const { return data_.size(); }
   // Metric recorded in the header; nullopt for a version 1 segment (or an empty/torn header).
   std::optional<uint16_t> metric() const { return metric_; }
+  // CRC of the attribute names; nullopt before version 3.
+  std::optional<uint32_t> schema_crc() const { return schema_crc_; }
 
  private:
   WalReader() = default;
@@ -90,6 +94,8 @@ class WalReader {
   uint32_t dim_ = 0;
   uint64_t first_lsn_ = 0, last_lsn_ = 0, valid_ = 0, pos_ = 0;
   std::optional<uint16_t> metric_;
+  std::optional<uint32_t> schema_crc_;
+  uint64_t header_bytes_ = 28;  // 32 in version 3
   TailState state_ = TailState::Clean;
 };
 
@@ -113,10 +119,15 @@ struct WalReplayResult {
 // after_lsn + 1, across segments; a torn tail is allowed only in the newest segment, which is then
 // truncated to valid_bytes (or deleted if not even its header is valid) and the dir synced.
 // Anything else bad -> Status::Corruption. An error from apply is returned as is.
-// If `metric` is given, a segment that records a different one -> InvalidArgument before any of its
-// records is applied and before anything on disk changes. Version 1 segments record none: accepted.
+// If `metric` / `schema_crc` is given, a segment that records a different one -> InvalidArgument
+// before any of its records is applied and before anything on disk changes. Older segments that do
+// not record it are accepted.
 Status ReplayWal(Env*, const std::string& dir, uint32_t dim, uint64_t after_lsn,
                  const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out,
-                 std::optional<uint16_t> metric = std::nullopt);
+                 std::optional<uint16_t> metric = std::nullopt,
+                 std::optional<uint32_t> schema_crc = std::nullopt);
+
+// CRC32C over the attribute names in order, each as u32 length + bytes (little-endian).
+uint32_t schema_crc(const Schema& schema);
 
 }  // namespace vecdb

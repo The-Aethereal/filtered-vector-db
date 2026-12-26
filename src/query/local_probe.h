@@ -34,20 +34,4 @@ LocalProbe probe_local(const HnswIndex& idx, const float* q, const roaring::Roar
 LocalProbe probe_local_from(const HnswIndex& idx, NodeId entry, const roaring::Roaring& passing,
                             size_t hops = 2);
 
-// Below this global selectivity the planner pre-filters without probing (|S| ~ 1-2% of N: any probe
-// is overhead next to scanning |S| vectors).
-constexpr double kPreFilterCutoff = 0.01;
-inline bool should_probe(double global_s) { return global_s >= kPreFilterCutoff; }
-
-// Pure v2 decision. local_s < 0 means "not probed" (use global_s). dbar = mean level-0 degree
-// (<= M0). Thresholds (defaults until the Day 13 measured table replaces them):
-//   global_s < 1%                      -> Pre (no probe)
-//   effective degree d = dbar * s_eff, s_eff = local_s if probed else global_s
-//   d < 1 (graph locally disconnected) -> Pre
-//   s_eff >= 0.5 and global_s >= 0.2   -> Post (ef' = k/s stays small)
-//   d >= 8                             -> TraverseStrict (enough passing neighbours to walk)
-//   otherwise (1 <= d < 8)             -> TraversePermissive (pass through failing nodes)
-// k enters only as a guard: if s_eff * dbar^2 < k (even 2 hops cannot supply k results) -> Pre.
-Strategy choose_v2(double global_s, double local_s, double dbar, size_t k);
-
 }  // namespace vecdb

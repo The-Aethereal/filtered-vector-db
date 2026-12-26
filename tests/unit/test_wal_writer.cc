@@ -166,6 +166,34 @@ TEST_F(WalWriterTest, Version2HeaderRecordsMetric) {
   EXPECT_EQ(std::get<std::unique_ptr<WalReader>>(rd)->metric(), std::optional<uint16_t>(2));
 }
 
+TEST_F(WalWriterTest, Version3HeaderRecordsSchemaCrc) {
+  const uint32_t crc = schema_crc(Schema{{"category", "year"}});
+  EXPECT_NE(crc, schema_crc(Schema{{"year", "category"}}));
+  EXPECT_NE(schema_crc(Schema{{"ab", "c"}}), schema_crc(Schema{{"a", "bc"}}));
+  {
+    auto r = WalWriter::Create(env_.get(), P("v3.log"), 128, 7, SyncPolicy::EveryRecord,
+                               uint16_t{1}, crc);
+    ASSERT_FALSE(is_error(r));
+    ASSERT_TRUE(std::get<std::unique_ptr<WalWriter>>(r)->Append(Del(7, 42)).ok());
+  }
+  const std::vector<uint8_t> got = ReadFileBytes(P("v3.log"));
+  ASSERT_EQ(got.size(), 32u + 25u);
+  EXPECT_EQ(std::vector<uint8_t>(got.begin() + 8, got.begin() + 12),
+            (std::vector<uint8_t>{0x03, 0x00, 0x01, 0x00}));  // version 3, metric 1 (ip)
+  auto rd = WalReader::Open(env_.get(), P("v3.log"), 128);
+  ASSERT_FALSE(is_error(rd));
+  WalReader& r = *std::get<std::unique_ptr<WalReader>>(rd);
+  EXPECT_EQ(r.metric(), std::optional<uint16_t>(1));
+  EXPECT_EQ(r.schema_crc(), std::optional<uint32_t>(crc));
+  EXPECT_EQ(r.first_lsn(), 7u);
+  auto rec = r.Next();
+  ASSERT_TRUE(rec.has_value());
+  EXPECT_EQ(rec->id, 42u);
+  EXPECT_FALSE(r.Next().has_value());
+  EXPECT_TRUE(is_error(WalWriter::Create(env_.get(), P("x.log"), 128, 1, SyncPolicy::EveryRecord,
+                                         std::nullopt, crc)));
+}
+
 TEST_F(WalWriterTest, HandAnnotatedHexdump) {
   {
     auto w = MakeWriter(env_.get(), P("c.log"), 2, 1, SyncPolicy::EveryRecord);

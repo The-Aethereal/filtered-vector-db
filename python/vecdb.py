@@ -5,8 +5,8 @@ path of libvecdb_c.so or let this module search build/*/libvecdb_c.so next to th
 """
 import ctypes
 import glob
+import operator
 import os
-import struct
 
 L2, INNER_PRODUCT, COSINE = 0, 1, 2
 SYNC_EVERY_RECORD, SYNC_EVERY_N, SYNC_NONE = 0, 1, 2
@@ -67,6 +67,17 @@ def _err(what):
     return VecDBError("%s: %s" % (what, _load().vecdb_last_error().decode("utf-8", "replace")))
 
 
+def _uint(value, bits, what):
+    """value as an int in 0..2**bits-1. ctypes would wrap -1 or 2**bits silently."""
+    try:
+        v = operator.index(value)  # int, bool, numpy integers; not float or str
+    except TypeError:
+        raise VecDBError("%s must be an integer, got %r" % (what, value)) from None
+    if not 0 <= v < 1 << bits:
+        raise VecDBError("%s must be in 0..%d, got %d" % (what, (1 << bits) - 1, v))
+    return v
+
+
 def _float_buf(vec, dim):
     """Returns (buffer object kept alive, pointer). Accepts numpy arrays or float sequences."""
     try:  # numpy fast path, only if the caller already uses numpy
@@ -97,12 +108,17 @@ class VecDB:
             raise _err("open")
 
     def insert(self, id, vec, attrs=None):
-        """attrs: dict attr-name-or-index -> uint32 value."""
-        attrs = attrs or {}
-        ids, vals = [], []
-        for k, v in attrs.items():
-            ids.append(self.attrs.index(k) if isinstance(k, str) else int(k))
-            vals.append(int(v))
+        """attrs: dict attr-name-or-index -> uint32 value, in any order."""
+        id = _uint(id, 64, "id")
+        pairs = []
+        for k, v in (attrs or {}).items():
+            if isinstance(k, str):
+                if k not in self.attrs:
+                    raise VecDBError("unknown attribute %r (have: %s)" % (k, ", ".join(self.attrs)))
+                k = self.attrs.index(k)
+            pairs.append((_uint(k, 16, "attribute index"), _uint(v, 32, "attribute value")))
+        pairs.sort()  # the engine wants ascending attribute ids
+        ids, vals = [p[0] for p in pairs], [p[1] for p in pairs]
         n = len(ids)
         ids_b = (ctypes.c_uint16 * max(1, n))(*ids)
         vals_b = (ctypes.c_uint32 * max(1, n))(*vals)
@@ -114,11 +130,14 @@ class VecDB:
             raise _err("insert")
 
     def remove(self, id):
-        if _load().vecdb_remove(self._h, id) != 0:
+        if _load().vecdb_remove(self._h, _uint(id, 64, "id")) != 0:
             raise _err("remove")
 
     def search(self, q, k=10, filter=None, strategy="auto"):
-        """Returns [(id, distance), ...] nearest first. filter: None or "attr=value"."""
+        """Returns [(id, distance), ...] nearest first.
+
+        filter: None, or e.g. "year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"."""
+        k = _uint(k, 31, "k")
         st = _STRATEGIES[strategy] if isinstance(strategy, str) else strategy
         ids = (ctypes.c_uint64 * max(1, k))()
         dists = (ctypes.c_float * max(1, k))()

@@ -11,7 +11,8 @@
 namespace vecdb {
 namespace {
 
-constexpr uint64_t kHeaderBytes = 28;
+constexpr uint64_t kHeaderBytes = 28;    // versions 1 and 2
+constexpr uint64_t kHeaderBytesV3 = 32;  // + u32 schema CRC
 constexpr uint64_t kRecHeader = 9;
 
 uint16_t U16(const std::byte* p) {
@@ -132,15 +133,24 @@ Status WalReader::Validate(const std::string& path) {
     return Status::OK();
   }
   if (std::memcmp(d.data(), "VDBWAL01", 8) != 0) return CorruptAt(path, 0, "bad magic");
-  if (crc32c(std::span<const std::byte>(d).subspan(0, 24)) != U32(d.data() + 24)) {
-    return CorruptAt(path, 24, "bad header crc");
-  }
-  // Version 1 stored a u32 (high half zero); version 2 uses the high half for the metric.
+  // Version 1 stored a u32 (high half zero); version 2 uses the high half for the metric; version 3
+  // adds a schema CRC before the header CRC.
   const uint16_t version = U16(d.data() + 8), metric = U16(d.data() + 10);
-  if (version != 2 && !(version == 1 && metric == 0)) {
+  header_bytes_ = version == 3 ? kHeaderBytesV3 : kHeaderBytes;
+  if (d.size() < header_bytes_) {  // torn version 3 header: nothing was acked, as above
+    state_ = TailState::TornTail;
+    valid_ = 0;
+    return Status::OK();
+  }
+  const uint64_t crc_at = header_bytes_ - 4;
+  if (crc32c(std::span<const std::byte>(d).subspan(0, crc_at)) != U32(d.data() + crc_at)) {
+    return CorruptAt(path, crc_at, "bad header crc");
+  }
+  if (version != 2 && version != 3 && !(version == 1 && metric == 0)) {
     return CorruptAt(path, 8, "unsupported version");
   }
-  if (version == 2) metric_ = metric;
+  if (version >= 2) metric_ = metric;
+  if (version == 3) schema_crc_ = U32(d.data() + 24);
   if (U32(d.data() + 12) != dim_) {
     return Status::InvalidArgument(path + ": WAL dim " + std::to_string(U32(d.data() + 12)) +
                                    " != " + std::to_string(dim_));
@@ -150,7 +160,7 @@ Status WalReader::Validate(const std::string& path) {
   last_lsn_ = first_lsn_ - 1;
 
   const uint64_t max_rec = wal_max_record_bytes(dim_);
-  uint64_t off = kHeaderBytes;
+  uint64_t off = header_bytes_;
   while (off < d.size()) {
     const uint64_t remain = d.size() - off;
     bool torn = remain < kRecHeader;  // rule 1
@@ -189,7 +199,7 @@ Status WalReader::Validate(const std::string& path) {
     break;
   }
   valid_ = off;
-  pos_ = kHeaderBytes;
+  pos_ = header_bytes_;
   return Status::OK();
 }
 
@@ -222,7 +232,7 @@ uint64_t WalReader::valid_bytes() const { return valid_; }
 
 Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_lsn,
                  const std::function<Status(const WalRecord&)>& apply, WalReplayResult* out,
-                 std::optional<uint16_t> metric) {
+                 std::optional<uint16_t> metric, std::optional<uint32_t> schema_crc) {
   *out = WalReplayResult{};
   out->last_lsn = after_lsn;
   std::vector<std::string> names;
@@ -265,6 +275,11 @@ Status ReplayWal(Env* env, const std::string& dir, uint32_t dim, uint64_t after_
     if (metric && r.metric() && *r.metric() != *metric) {
       return Status::InvalidArgument(path + ": WAL metric " + std::to_string(*r.metric()) + " != " +
                                      std::to_string(*metric) + " (0 = l2, 1 = ip, 2 = cosine)");
+    }
+    if (schema_crc && r.schema_crc() && *r.schema_crc() != *schema_crc) {
+      return Status::InvalidArgument(
+          path +
+          ": attribute names or their order differ from the ones this database was written with");
     }
     if (r.first_lsn() != name_lsn) return Status::Corruption(path + ": header lsn != file name");
     if (next == 0) {

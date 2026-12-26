@@ -37,7 +37,8 @@ int vecdb_insert(vecdb_handle* h, uint64_t id, const float* vec, uint32_t n_attr
                  const uint16_t* attr_ids, const uint32_t* values);
 int vecdb_remove(vecdb_handle* h, uint64_t id);
 
-// filter: NULL or "" = no filter, or "attr=value" (more syntax once filter_parse lands).
+// filter: NULL or "" = no filter, else e.g. "year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"
+// (=, IN [..], BETWEEN, AND, OR, NOT, parentheses; the same language as the vecdb CLI).
 // Writes up to k results (nearest first) to out_ids / out_dists; returns the count, or -1.
 int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter, int strategy,
                  uint64_t* out_ids, float* out_dists);

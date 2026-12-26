@@ -12,7 +12,7 @@
 namespace vecdb {
 namespace {
 
-constexpr size_t kHeaderBytes = 28;
+constexpr size_t kMaxHeaderBytes = 32;  // version 3; versions 1 and 2 have 28
 constexpr size_t kRecordHeaderBytes = 9;
 
 void PutU8(std::vector<std::byte>& b, uint8_t v) { b.push_back(static_cast<std::byte>(v)); }
@@ -39,22 +39,25 @@ void StoreU32(std::byte* p, uint32_t v) {
 Result<std::unique_ptr<WalWriter>> WalWriter::Create(Env* env, const std::string& path,
                                                      uint32_t dim, uint64_t first_lsn,
                                                      SyncPolicy policy,
-                                                     std::optional<uint16_t> metric) {
+                                                     std::optional<uint16_t> metric,
+                                                     std::optional<uint32_t> schema_crc) {
   if (env == nullptr) return Status::InvalidArgument("WAL env is null");
   if (first_lsn < 1) return Status::InvalidArgument("WAL first_lsn must be >= 1");
+  if (schema_crc && !metric) return Status::InvalidArgument("WAL schema_crc needs a metric");
 
   std::unique_ptr<WritableFile> file;
   Status s = env->NewWritableFile(path, &file);
   if (!s.ok()) return s;
 
   std::vector<std::byte> h;
-  h.reserve(kHeaderBytes);
+  h.reserve(kMaxHeaderBytes);
   for (char c : std::string("VDBWAL01")) PutU8(h, static_cast<uint8_t>(c));
-  PutU16(h, metric ? 2 : 1);      // version
+  PutU16(h, schema_crc ? 3 : metric ? 2 : 1);  // version
   PutU16(h, metric.value_or(0));  // v2: metric; v1: zero (the high half of its u32 version)
   PutU32(h, dim);
   PutU64(h, first_lsn);
-  PutU32(h, crc32c(h));  // CRC of bytes 0..23
+  if (schema_crc) PutU32(h, *schema_crc);
+  PutU32(h, crc32c(h));  // CRC of everything above
   s = file->Append(h);
   if (!s.ok()) return s;
   s = file->Sync();
@@ -66,6 +69,15 @@ Result<std::unique_ptr<WalWriter>> WalWriter::Create(Env* env, const std::string
   if (!s.ok()) return s;
 
   return std::unique_ptr<WalWriter>(new WalWriter(std::move(file), dim, first_lsn, policy));
+}
+
+uint32_t schema_crc(const Schema& schema) {
+  std::vector<std::byte> b;
+  for (const std::string& name : schema.attrs) {
+    PutU32(b, static_cast<uint32_t>(name.size()));
+    for (char c : name) PutU8(b, static_cast<uint8_t>(c));
+  }
+  return crc32c(b);
 }
 
 WalWriter::~WalWriter() {
