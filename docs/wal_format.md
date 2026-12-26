@@ -1,6 +1,6 @@
-# WAL format, v2 (v1: Day 4 · B spec, approved by A, 2026-12-20; v2: Day 19, ADR 0013)
+# WAL format, v3 (v1: Day 4 · B spec, approved by A, 2026-12-20; v2: Day 19, ADR 0013; v3: 1.0.1, ADR 0014)
 
-v2 differs from v1 only in header bytes 8–11 (§3). The reader accepts both; `VecDB` writes v2.
+v3 differs from v1 only in the segment header (§3). The reader accepts all three; `VecDB` writes v3.
 
 Source of truth for `src/storage/wal_writer.cc` (Day 5, B) and `wal_reader.cc` (Day 6, A).
 Summarises and pins down ARCHITECTURE.md "WAL on-disk format" + "Reader rule". Changing anything
@@ -19,15 +19,16 @@ All integers little-endian, written field by field (never `memcpy` a struct). Fl
 binary32, little-endian, raw bits. **CRC32C** = Castagnoli (reflected poly `0x82F63B78`, init
 `0xFFFFFFFF`, final xor `0xFFFFFFFF`); check value: `crc32c("123456789") = 0xE3069283`.
 
-## 3. File header (28 bytes)
+## 3. File header (32 bytes; 28 in v1 and v2)
 | Off | Field | Type | Notes |
 |---|---|---|---|
 | 0 | magic | 8 B | ASCII `VDBWAL01` |
-| 8 | version | u16 | `2` (v1 files: `1`) |
-| 10 | metric | u16 | v2: `0` L2, `1` inner product, `2` cosine; must equal `Options::metric`, else refuse to open. v1: always `0` and means "not recorded" (v1 defined bytes 8–11 as one u32 version) |
+| 8 | version | u16 | `3` (older files: `2`, `1`) |
+| 10 | metric | u16 | v2 and v3: `0` L2, `1` inner product, `2` cosine; must equal `Options::metric`, else refuse to open. v1: always `0` and means "not recorded" (v1 defined bytes 8–11 as one u32 version) |
 | 12 | dim | u32 | must equal `Options::dim`, else refuse to open |
 | 16 | first_lsn | u64 | LSN of the first record in this segment (≥ 1) |
-| 24 | header_crc | u32 | CRC32C of bytes 0..23 |
+| 24 | schema_crc | u32 | v3 only: CRC32C over the attribute names in schema order, each as `u32 length + bytes`; must match `Options::schema`, else refuse to open |
+| 28 (24) | header_crc | u32 | CRC32C of all header bytes before it (offset 24 in v1 and v2) |
 
 ## 4. Record = 9-byte header + payload
 | Off | Field | Type | Notes |
@@ -73,7 +74,7 @@ last good one → if found, **corruption**.
 
 A torn tail is allowed **only in the newest segment**; any bad ending in an older segment is
 corruption. Accepted torn tail → truncate the file to `valid_bytes` (end of the last good record)
-before appending again. Header: the newest segment with 1–27 bytes, or an all-zero file, means
+before appending again. Header: the newest segment with fewer bytes than its header (1–27, or 28–31 when the version field says 3), or an all-zero file, means
 nothing in it was acked → `valid_bytes = 0`, TornTail (a 0-byte file is `Clean`: nothing to cut); replay deletes that segment and syncs the
 dir (the next writer creates a fresh one at `last_lsn + 1`). An all-zero header followed by data
 is corruption. A bad

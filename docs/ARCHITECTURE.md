@@ -244,7 +244,7 @@ All integers little-endian. One segment file per checkpoint interval.
  File header     magic             8B
                  VDBWAL01
 
-                 version           u16                     =2 (=1 before ADR 0013)
+                 version           u16                     =3 (=2 before ADR 0014, =1 before ADR 0013)
 
                  metric            u16                     0 L2, 1 IP, 2 cosine
 
@@ -253,7 +253,9 @@ All integers little-endian. One segment file per checkpoint interval.
                  first_lsn         u64                     LSN of the first record in this
                                                            segment
 
-                 header_crc        u32                     CRC32C of the 24 bytes above
+                 schema_crc        u32                     CRC32C of the attribute names (version 3)
+
+                 header_crc        u32                     CRC32C of the bytes above
 
  Record          payload_len       u32                     bytes after this 9-byte header
  header
@@ -349,7 +351,7 @@ Repo structure
 
 vecdb/
 ├── CMakeLists.txt CMakePresets.json .clang-format .gitignore LICENSE (MIT)
-├── README.md CHANGELOG.md CONTRIBUTING.md SETUP.md
+├── README.md CHANGELOG.md CONTRIBUTING.md Dockerfile
 ├── cmake/          Dependencies.cmake (CRoaring via FetchContent) Sanitizers.cmake Warnings.cmake
 ├── include/vecdb/  db.h status.h version.h c_api.h              # public API only
 ├── src/
@@ -359,7 +361,7 @@ vecdb/
 │   ├── meta/       schema.h filter.h filter_eval.cc filter_parse.{h,cc} metadata_store.{h,cc}
 │   ├── storage/    env.h posix_env.* recording_env.* fault_env.* crc32c.* wal.h wal_writer.cc
 │   │               wal_reader.cc snapshot.{h,cc} section_ids.h
-│   ├── query/      strategies.{h,cc} planner.{h,cc} local_probe.{h,cc} cost_table.{h,cc,inc}
+│   ├── query/      strategies.{h,cc} planner.{h,cc} local_probe.{h,cc}
 │   ├── db/         db.cc (open/recover, insert, remove, search, checkpoint, compact) c_api.cc
 │   ├── eval/       recall.h filters.h
 │   └── io/         vecs.h
@@ -372,7 +374,7 @@ vecdb/
 ├── python/         vecdb.py (ctypes over c_api.h) test_vecdb.py
 ├── scripts/        data: fetch_sift.sh make_derived.sh gen_attrs.py ground_truth.py kmeans.py
 │                   benchmarks: final_bench.sh sweep_day09.sh sweep_day13.sh param_sweep.sh
-│                   bench_scaling.sh aggregate_results.py fit_cost.py hnswlib_ref.py brute_ref.py
+│                   bench_scaling.sh aggregate_results.py hnswlib_ref.py brute_ref.py
 │                   durability: crash_loop.sh   verification: check.sh reproduce.sh check_repro.py
 │                   arxiv/ (select_subset.py embed.py gt.py ask.py)
 ├── results/        day13/ final/<date>/ param_sweep/ scaling/ reference/   # committed

@@ -100,7 +100,7 @@ while reading does not rename.
 ## 5. Recovery algorithm (`Impl::Recover`)
 
 1. List the directory; collect `snap-*.bin`, sort newest first.
-2. For each snapshot: reset memory, load it (checks dim, metric, schema, node count, live bitmap,
+2. For each snapshot: reset memory, load it (checks dim, metric, attribute names, node count, live bitmap,
    LSN in header equals LSN in db meta). On failure: log, rename to `.bad` (unless I/O error), try
    the next older one.
 3. `ReplayWal(from = snapshot lsn)`: walk segments in name (= LSN) order, apply the reader rule,
@@ -164,3 +164,11 @@ The published claim is limited to: with `EveryRecord`, acked writes survive proc
 (500 kill -9 runs) and simulated power loss (1,000 fault-injection runs), fsync ordering checked
 call by call by a recording Env. Not tested: real power loss, disk firmware lying about flushes,
 network file systems.
+
+## Repeated on 1.0.1 (WAL header v3, 2026-12-26)
+
+| Check | Result |
+|---|---|
+| `crash_harness` 150 runs at dim 16 (seed 101) + 20 at dim 128 (seed 102) | 7,219 acked ops, 4 kills inside a checkpoint, 0 violations |
+| `powerloss_loop` 4 x 250 iterations (seeds 1000 to 4000) x 2 policies | 0 violations |
+| `gate1 --dataset sift100k --queries 1000 --sync none` | PASS, results identical after replay |

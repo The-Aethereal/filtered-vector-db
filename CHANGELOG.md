@@ -14,6 +14,42 @@ the full history.
 
 Nothing yet.
 
+## [1.0.1] - 2026-12-26
+
+Bug fixes found by a review after 1.0.0. With default settings and finite vectors, 1.0.0 was not
+affected by the first two. The search code did not change, so the published benchmarks still apply. The durability
+checks were repeated on this version: 170 `kill -9` runs (7,219 acknowledged operations), 1,000 simulated
+power losses x 2 sync policies and Gate 1 on SIFT100k, with 0 violations.
+
+### Fixed
+
+- **Data loss with out-of-range index settings.** `M` outside 2..1024 or `M0` outside `M`..4096 was accepted,
+  but no snapshot with it could be loaded, so the database could not be opened again once checkpoints
+  had removed the older log (`M = 1` crashed). `VecDB::Open` and the CLI now refuse such settings.
+- **NaN and infinite vectors** were accepted and broke searches for other vectors. Insert and search now
+  return `InvalidArgument`, also for components so large that the squared length overflows a float. A database that already contains one still opens; delete that id.
+- **Attribute names are checked on reopen.** Swapped or renamed attributes silently filtered the wrong column.
+- **`Compact()` no longer changes filter results.** Attributes that were never set became an explicit 0.
+- **Python / C API:** the full filter language works (`BETWEEN`, `IN`, `AND`, `OR`, `NOT`), attributes can be
+  given in any order, and out-of-range ids or values raise an error instead of wrapping around.
+
+### Added
+
+- `Dockerfile` with a one-minute demo; CI builds and runs it.
+- The Python binding tests run in CI.
+- README: prerequisites and a virtual environment in the quickstart.
+
+### Changed
+
+- WAL header version 3 records a checksum of the attribute names (ADR 0014). Older logs still open; 1.0.0
+  refuses version 3.
+- `docs/METHODOLOGY.md` describes the benchmarks as they were run (the 1.0.0 text was out of date).
+
+### Removed
+
+- The unused v1 cost table (`cost_table.*`, `fit_cost.py`) and `choose_v2`, with their tests. The planner
+  never called them. Early planning documents moved to `docs/archive/`.
+
 ## [1.0.0] - 2026-12-26
 
 First release, tag `v1.0`.

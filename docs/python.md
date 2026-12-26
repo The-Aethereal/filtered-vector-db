@@ -14,12 +14,15 @@
     import vecdb
     with vecdb.VecDB("/tmp/db", dim=128, attrs=["category"], metric="l2", sync="every_n") as db:
         db.insert(1, vec, {"category": 3})
-        db.search(q, k=10, filter="category=3", strategy="auto")   # [(id, dist), ...]
+        db.search(q, k=10, filter="category IN [3, 4]", strategy="auto")   # [(id, dist), ...]
         db.remove(1)
         db.checkpoint()
 
 - metric: `l2`, `ip`, `cosine`. sync: `every_record`, `every_n`, `none`.
 - strategy: `pre`, `post`, `strict`, `permissive`, `auto`.
-- filter: `None`/`""` or `attr=value`. TODO: switch to `meta/filter_parse` for the full syntax.
+- filter: `None`/`""` or an expression with `=`, `IN [..]`, `BETWEEN .. AND ..`, `AND`, `OR`, `NOT` and parentheses,
+  e.g. `"year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"` (the same language as the CLI).
+- attributes: a dict in any order; values are integers in 0..4294967295, anything else raises `VecDBError`.
+- vectors with NaN, infinite or extremely large components (squared length above the float range) are refused.
 - Errors raise `VecDBError` carrying the message from `vecdb_last_error()` (per thread).
 - C API: see `include/vecdb/c_api.h`; functions return NULL / -1 / nonzero on error.

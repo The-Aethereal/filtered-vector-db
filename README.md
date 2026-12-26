@@ -14,7 +14,7 @@ Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence.
 *One-minute terminal demo ([MP4](docs/demo.mp4)): real commands and output, only waiting time is shortened
 ([how it is recorded](scripts/record_demo.py)).*
 
-**At a glance:** ~5.5k lines of engine C++, ~6.4k lines of tests (225 tests), ~3.4k lines of tools;
+**At a glance:** ~5.5k lines of engine C++, ~6.4k lines of tests (230 tests), ~3.4k lines of tools;
 dependencies are CRoaring (bitmaps) and GoogleTest/Google Benchmark only. Recall@10 0.9958 on SIFT100k
 (identical to hnswlib), 0.981 on SIFT1M; filtered search up to 152× brute force; 0 acknowledged
 writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
@@ -28,7 +28,7 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 
 ## Project status
 
-**Complete: v1.0 (26 Dec 2026).** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
+**Complete: v1.0.1 (26 Dec 2026).** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
 
 | Gate | What it checks | Result |
 |---|---|---|
@@ -45,6 +45,9 @@ SIFT1M, design docs and ADRs.
 Added since: paper search measured on 100,000 arXiv papers ([results](#application-arxiv-paper-search)),
 a recorded terminal demo, the metric recorded in the WAL header, vector counts in `vecdb stats`, and the
 planner's choice in every search output.
+
+v1.0.1 fixes bugs found by a review after v1.0: index settings and vectors that could lose data or break
+searches are now refused, and attribute names are checked on reopen ([CHANGELOG](CHANGELOG.md)).
 
 Not tested: NEON kernels on real ARM hardware.
 
@@ -68,17 +71,27 @@ SIFT1M in all 15 cases, up to **152× faster than brute force**.
 
 ## Quickstart
 
+**Fastest look, with only Docker installed** (builds the engine, then runs a one-minute demo):
+
 ```bash
+docker build -t vecdb https://github.com/The-Aethereal/filtered-vector-db.git && docker run --rm vecdb
+```
+
+**From source** on Linux or WSL (on Windows, clone inside the WSL home directory, not under `/mnt/c`):
+
+```bash
+# Ubuntu 24.04; elsewhere: CMake 3.25+, Ninja, a C++20 compiler (GCC 11+ or Clang) and Python 3
+sudo apt install build-essential cmake ninja-build git curl python3-venv
 git clone https://github.com/The-Aethereal/filtered-vector-db && cd filtered-vector-db
 cmake --preset release && cmake --build --preset release
 scripts/fetch_sift.sh                      # SIFT1M (TEXMEX) into $DATA_DIR/sift (default ~/data), links ./data
+python3 -m venv .venv && . .venv/bin/activate
 pip install -r scripts/requirements.txt    # numpy, matplotlib (+ hnswlib, referee only)
 scripts/make_derived.sh sift100k           # attributes, k-means clusters, exact filtered ground truth
 build/release/bench_filtered --dataset sift100k --strategy auto --regime indep,corr,anti --t 1,10,100,1000
 ```
 
-Run inside your Linux/WSL home directory (not `/mnt/c`). Verification loop:
-`scripts/check.sh [debug|asan|tsan|release]`. Data pipeline: `scripts/README_data.md`.
+Verification loop: `scripts/check.sh [debug|asan|tsan|release]`. Data pipeline: `scripts/README_data.md`.
 
 CLI (`build/release/vecdb`):
 
@@ -90,7 +103,8 @@ vecdb search --dir /tmp/db --query-file data/sift/sift_query.fvecs --row 0 --k 1
 vecdb delete --dir /tmp/db --id 42 && vecdb checkpoint --dir /tmp/db
 ```
 
-Python: `python/vecdb.py` (ctypes over the C API in `include/vecdb/c_api.h`, see `docs/python.md`).
+Python: `python/vecdb.py` wraps the C API in `include/vecdb/c_api.h` with ctypes and takes the same
+filters ([docs/python.md](docs/python.md)).
 
 ## VectorForge requirements (FR1–FR10)
 
@@ -265,9 +279,9 @@ All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d1
 
 ## Testing and reproducibility
 
-- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 225 unit/integration
+- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 230 unit/integration
   tests. CI runs GCC and Clang × debug / ASan / release, a ThreadSanitizer subset for the
-  concurrency tests, and a format check on every push.
+  concurrency tests, the Docker image with its demo, and a format check on every push.
 - Differential tests against brute force and Python ground truth; WAL and snapshot fuzzing;
   fault-injection filesystem (`FaultInjectionEnv`) for power-loss and failed-fsync cases.
 - Long-running loops (not in CI): `scripts/crash_loop.sh` (`kill -9`), `build/release/powerloss_loop`.
@@ -306,6 +320,7 @@ metrics (cosine stored raw), hnswlib only as a referee.
 
 ## Limitations and next steps
 
+Checkpoints and compaction block searches while they run (0.8 s and 8.4 s on 40,000 64-d vectors).
 Single writer; deletes are tombstones until `Compact()` (which blocks writes for the rebuild); no
 neighbour repair; no quantization; single node. Anti-correlated filters at 10–50 % selectivity are
 fundamentally scan-bound with a single graph. Next: ACORN-style predicate-aware construction,

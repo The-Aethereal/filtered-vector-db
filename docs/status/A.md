@@ -6,7 +6,7 @@
 **Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21; second machine 2026-12-26)
 
 ## Now
-v1.0 released (2026-12-26). Gate 3 reproduced on Prajna. Details: docs/agent/HANDOFF.md.
+v1.0.1 released (2026-12-26): fixes from the post-release review. Gate 3 reproduced on Prajna. Details: docs/agent/HANDOFF.md.
 
 ## Next
 - Human: VectorForge submission (deadline 2027-01-20).
@@ -35,6 +35,7 @@ v1.0 released (2026-12-26). Gate 3 reproduced on Prajna. Details: docs/agent/HAN
 - None.
 
 ## Log (newest first, max 8)
+- 2026-12-26 day20: v1.0.1: settings/NaN/schema validation, Compact keeps unset attributes, Python filters, Docker
 - 2026-12-26 day20: Gate 3 PASS on Prajna (recall Δ 0.0000), docs/cluster.md, v1.0
 - 2026-12-26 day19: SearchStats::strategy, one chart style (e42bd0c); arXiv eval; demo
 - 2026-12-21 day17: Gate 3 REPRODUCED; docs refreshed; handoff written
@@ -42,4 +43,3 @@ v1.0 released (2026-12-26). Gate 3 reproduced on Prajna. Details: docs/agent/HAN
 - 2026-12-20 days 10–18: 44 parallel subagent branches + integration (prefetch, SIMD dispatch, planner v1/v2, deletes, compaction, locking, CLI, C API, fuzz, docs)
 - 2026-12-20 day08: filter strategies + budget (Sonnet subagent, reviewed)
 - 2026-12-20 day07: VecDB v0 + Gate 1 test + tools/gate1 (Sonnet subagent, reviewed; poison fix)
-- 2026-12-20 day06: WalReader + ReplayWal + reader-rule tests (by Claude for B)

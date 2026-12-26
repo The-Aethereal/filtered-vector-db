@@ -1,6 +1,6 @@
 # Checklist: everything `final-outputs.md` demands
 
-Status at v1.0 (2026-12-26). Legend: [x] done, [~] partial / pending a human step,
+Status at v1.0.1 (2026-12-26). Legend: [x] done, [~] partial / pending a human step,
 [ ] not started. Numbers: `README.md`, `results/final/2026-12-20/summary.md`, `docs/GATES.md`.
 
 ## README (11 sections)
