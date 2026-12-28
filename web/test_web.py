@@ -148,6 +148,14 @@ class Tests(unittest.TestCase):
             go.set()
             self.assertEqual({f.result()[0] for f in asked}, {200})
 
+    def test_the_host_can_name_the_header_with_the_visitors_address(self):
+        state = self.server.app.state
+        ask = lambda ip: self.server.ask("POST", "/api/search", {"text": "x"}, {"X-Real-IP": ip})[0]  # noqa: E731
+        for header, second_visitor in ((None, 429), ("X-Real-IP", 200)):  # not believed unless we say so
+            with unittest.mock.patch.object(state, "limiter", RateLimiter(0.001, 1)), \
+                    unittest.mock.patch.object(state, "ip_header", header):
+                self.assertEqual([ask("1.1.1.1"), ask("1.1.1.1"), ask("2.2.2.2")], [200, 429, second_visitor])
+
     def test_bad_input_gets_a_clear_error(self):
         good = {"text": "x"}
         cases = [b"", b"{", b"[]", b"null", b"1", b"\xff\xfe", b"[" * 3000, {}, {"text": ""}, {"text": "  "}, {"text": 5},

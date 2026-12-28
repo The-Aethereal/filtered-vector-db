@@ -1,15 +1,18 @@
 """Simulated visitors: each opens the page, then searches about every 10 seconds, like a person would.
 
-    python -m web.loadtest --url http://127.0.0.1:8000 --users 1000 --minutes 10
+    python -m web.loadtest --url http://127.0.0.1:8000 --users 1000 --minutes 10      (or --url https://your-site)
 
 Different texts, filters and "more like this"; one search in 20 is a comparison. Users start spread over one
-interval. Prints the times seen by the client, and every answer that was not 200. Standard library only."""
+interval. Prints the times seen by the client, and every answer that was not 200. Each request opens its own connection, which a
+browser does not: "network" is what that costs, measured with an empty request. Standard library only."""
 import argparse
 import asyncio
 import collections
 import json
 import random
+import re
 import resource
+import ssl
 import time
 import urllib.parse
 
@@ -18,9 +21,9 @@ brain neural disease epidemic security privacy software database query image spe
 fluid turbulence laser optics cancer scan translation prime number tree matrix equation storm flood battery drone""".split()
 
 
-async def request(host, port, method, path, body=None):
+async def request(host, port, method, path, body=None, tls=None):
     data = json.dumps(body).encode() if body is not None else b""
-    reader, writer = await asyncio.open_connection(host, port)
+    reader, writer = await asyncio.open_connection(host, port, ssl=tls, server_hostname=host if tls else None)
     try:
         writer.write(("%s %s HTTP/1.1\r\nHost: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
                       % (method, path, host, len(data))).encode() + data)
@@ -38,7 +41,7 @@ async def user(i, a, host, port, end, out):
         t = time.perf_counter()
         try:
             async with asyncio.timeout(30):
-                status, _ = await request(host, port, *what)
+                status, _ = await request(host, port, *what, tls=a.tls)
         except (OSError, TimeoutError, IndexError, ValueError) as e:
             status = type(e).__name__
         out[kind].append((time.perf_counter() - t, status, t))
@@ -69,14 +72,19 @@ async def main():
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     resource.setrlimit(resource.RLIMIT_NOFILE, (min(65536, hard), hard))
     u = urllib.parse.urlsplit(a.url)
-    host, port = u.hostname, u.port or 80
-    _, raw = await request(host, port, "GET", "/healthz")
-    a.papers = json.loads(raw.split(b"\r\n\r\n", 1)[1])["papers"]
+    a.tls = ssl.create_default_context() if u.scheme == "https" else None
+    host, port = u.hostname, u.port or (443 if a.tls else 80)
+    empty = []
+    for _ in range(10):
+        t = time.perf_counter()
+        _, raw = await request(host, port, "GET", "/healthz", tls=a.tls)
+        empty.append((time.perf_counter() - t) * 1000)
+    a.papers = int(re.search(rb'"papers":\s*(\d+)', raw).group(1))  # a proxy may send the body in chunks
     out = collections.defaultdict(list)
     t0, start = time.monotonic(), time.perf_counter()
     await asyncio.gather(*(user(i, a, host, port, t0 + a.minutes * 60, out) for i in range(a.users)))
     took = time.monotonic() - t0
-    print("%d users, %d papers, %.1f minutes" % (a.users, a.papers, took / 60))
+    print("%d users, %d papers, %.1f minutes, network %.1f ms" % (a.users, a.papers, took / 60, sorted(empty)[5]))
     failed = 0
     for kind, rows in sorted(out.items()):
         ms = sorted(t * 1000 for t, _, _ in rows)

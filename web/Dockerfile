@@ -28,7 +28,6 @@ ARG WITH_MODEL=1
 RUN if [ "$WITH_MODEL" = 1 ]; then /venv/bin/python -m web.embed; else rm -rf web/var/model; fi
 RUN /venv/bin/python -m web.build --out web/var/sample && install -d -o site /state && chown -R site web/var
 USER site
-VOLUME /state
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
   CMD ["/venv/bin/python", "-c", "import os,urllib.request as u; u.urlopen('http://127.0.0.1:'+os.environ['PORT']+'/healthz', timeout=4)"]
