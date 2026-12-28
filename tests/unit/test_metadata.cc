@@ -322,6 +322,45 @@ bool naiveEval(const FilterExpr& e, const Naive& nv, uint32_t row, bool live) {
   return std::visit(V{nv, row, live}, e);
 }
 
+// Thousands of values: ranges read the column instead of merging a bitmap per value, and a delete
+// touches one bitmap. Rows without the attribute read as 0 there and must not match a range from 0.
+TEST(MetadataDifferential, ManyDistinctValues) {
+  std::mt19937 rng(7);
+  constexpr uint32_t kN = 5000;
+  MetadataStore store(Schema{{"many"}});
+  std::vector<int64_t> value(kN, -1);  // -1: not set
+  Roaring live;
+  for (uint32_t i = 0; i < kN; ++i) {
+    live.add(i);
+    if (i % 11 == 3) continue;
+    value[i] = i % 13 == 0 ? 0 : i % 101 == 0 ? UINT32_MAX : rng() % 6000;
+    const AttrValue av[] = {{0, static_cast<uint32_t>(value[i])}};
+    store.put(i, av);
+  }
+  const auto check = [&] {
+    for (int q = 0; q < 300; ++q) {
+      uint32_t lo = rng() % 6000, hi = rng() % 6000;
+      if (lo > hi) std::swap(lo, hi);
+      if (q % 5 == 0) lo = 0;
+      if (q % 7 == 0) hi = UINT32_MAX;
+      Roaring want;
+      for (uint32_t i = 0; i < kN; ++i)
+        if (live.contains(i) && value[i] >= int64_t{lo} && value[i] <= int64_t{hi}) want.add(i);
+      ASSERT_EQ(store.eval(Range{0, lo, hi}, live), want) << lo << ".." << hi;
+      ASSERT_EQ(store.cardinality(Range{0, lo, hi}, live), want.cardinality());
+    }
+  };
+  check();
+  for (uint32_t i = 0; i < kN; i += 3) {
+    store.erase(i);
+    live.remove(i);
+    EXPECT_FALSE(store.has(i, 0));
+  }
+  store.erase(0);        // twice is fine
+  store.erase(kN + 50);  // and so is a node that was never there
+  check();
+}
+
 TEST(MetadataDifferential, RandomPredicatesMatchNaiveScan) {
   std::mt19937 g(12345);
   MetadataStore store(Schema{{"sel", "category", "day", "cluster"}});

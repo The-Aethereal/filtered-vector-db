@@ -33,15 +33,14 @@ void MetadataStore::put(NodeId id, std::span<const AttrValue> vals) {
 }
 
 void MetadataStore::erase(NodeId id) {
-  for (auto& inv : inverted_) {
-    for (auto it = inv.begin(); it != inv.end();) {
-      if (it->second.contains(id)) it->second.remove(id);
-      if (it->second.isEmpty()) {
-        it = inv.erase(it);
-      } else {
-        ++it;
-      }
-    }
+  // A node is only ever in the bitmap of its column value (put() keeps it that way, load() checks
+  // it), so one lookup per attribute is enough, however many values there are.
+  for (size_t a = 0; a < inverted_.size(); ++a) {
+    if (id >= columns_[a].size()) continue;
+    const auto it = inverted_[a].find(columns_[a][id]);
+    if (it == inverted_[a].end()) continue;
+    it->second.remove(id);
+    if (it->second.isEmpty()) inverted_[a].erase(it);
   }
 }
 
