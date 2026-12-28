@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Breaks one important line at a time and checks that the test suite notices.
 
-  python3 scripts/mutation_check.py [--build build/mutants] [--jobs 8]
+  python3 scripts/mutation_check.py [--build build/mutants] [--jobs 8] [--only planner]
 
 Works on a copy of the repository in --build, never on the checkout. Every mutant must make at least one test fail; one that
 survives means that the tests do not guard that line."""
@@ -46,6 +46,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--build", default="build/mutants")
     ap.add_argument("--jobs", type=int, default=8)
+    ap.add_argument("--only", default="", help="only the mutants with this text in their description")
     ap.add_argument("cmake", nargs="*", help="extra arguments for cmake, after --")
     a = ap.parse_args()
     copy = os.path.abspath(os.path.join(ROOT, a.build, "source"))
@@ -72,6 +73,8 @@ def main():
         sys.exit("the unchanged suite fails: %s" % clean)
     survived = 0
     for what, path, old, new in MUTANTS:
+        if a.only not in what:
+            continue
         file = os.path.join(copy, path)
         with open(file, encoding="utf-8") as f:
             good = f.read()
