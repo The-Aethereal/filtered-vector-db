@@ -30,7 +30,7 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 
 ## Project status
 
-**v1.1 (in review) on top of the released v1.0.1.** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
+**v1.1.0.** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
 
 | Gate | What it checks | Result |
 |---|---|---|
@@ -40,7 +40,7 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 | 3 | One command (`scripts/reproduce.sh`) rebuilds and reproduces the reference numbers | PASS 2026-12-21; second machine (AMD EPYC, GCC 15.1) PASS 2026-12-26; recall Δ 0.0000 on 6 points both times |
 
 Done: hand-written HNSW, Roaring-bitmap filters with a small query language, four filtering
-strategies and a planner (v2), WAL + snapshots + crash recovery, deletes and compaction, SIMD
+strategies and a planner (v3), WAL + snapshots + crash recovery, deletes and compaction, SIMD
 (AVX2/NEON), concurrent readers, CLI, C API + Python bindings, final benchmarks on SIFT100k and
 SIFT1M, design docs and ADRs.
 
