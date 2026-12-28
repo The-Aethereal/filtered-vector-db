@@ -31,8 +31,8 @@ MUTANTS = [
     ("a damaged settings file is accepted", "src/db/settings.cc", "if (tail.u32() != crc32c(all))", "if (false)"),
     ("the stored M is ignored on reopen", "src/db/db.cc", "impl->cfg = std::get<Settings>(std::move(stored));", "impl->cfg = std::get<Settings>(std::move(stored));\n    impl->cfg.hnsw = opts.hnsw;"),
     ("neighbours are the closest ones, not spread out", "src/index/hnsw.cc", "        good = false;\n", "        good = true;\n"),
-    ("strict traversal returns failing nodes", "src/index/hnsw.h", "if (strict && !ok) continue;", "if (false) continue;"),
-    ("a permissive search ignores its budget", "src/index/hnsw.h", "if (st->dist_comps >= max_dist_comps) {", "if (false) {"),
+    ("strict traversal returns failing nodes", "src/index/hnsw.h", "if (strict && !ok) continue;", "if (strict && !ok && false) continue;"),
+    ("a permissive search ignores its budget", "src/index/hnsw.h", "if (st->dist_comps >= max_dist_comps) {", "if (st->dist_comps >= max_dist_comps && false) {"),
     ("no fallback when a strategy finds too few", "src/query/strategies.cc", "if (out.size() < want) {", "if (false) {"),
     ("the planner uses strict without local density", "src/query/planner.cc", "local_s >= cfg_.strict_min_ratio * p.s", "true"),
     ("the planner ignores what is around the query", "src/query/strategies.cc", "if (lp.checked > 0) local_s = lp.local_s;", ""),
@@ -50,7 +50,8 @@ def main():
     a = ap.parse_args()
     copy = os.path.abspath(os.path.join(ROOT, a.build, "source"))
     shutil.rmtree(copy, ignore_errors=True)
-    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns("build*", ".git", "web", "data", "results", "docs", "snaps"))
+    # New file times: after an interrupted run the build must not reuse an object made from a broken source.
+    shutil.copytree(ROOT, copy, copy_function=shutil.copy, ignore=shutil.ignore_patterns("build*", ".git", "web", "data", "results", "docs", "snaps"))
     build = os.path.join(os.path.dirname(copy), "out")
 
     def sh(*cmd):
