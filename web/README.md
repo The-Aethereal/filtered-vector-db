@@ -81,9 +81,19 @@ docker run --rm -p 8000:8000 -v "$PWD/web/var/full:/data" -e VECDB_WEB_DATA=/dat
 
 ## Load test
 
-`python -m web.loadtest --users 1000 --minutes 10` on the laptop from `results/v1.1/README.md`, client and server on the same machine,
-100,000 papers: 56,698 searches and 2,863 comparisons, no error. Searches: median 5.1 ms, 95 % under 11.8 ms, 99 % under 1.0 s. The
-slow ones were all in the first ten seconds, when everybody opened the page. That is fixed since: in the same rush pages now take 1 ms
-(784 ms before) and 99 % of the searches 146 ms. The server used about 0.6 of one core and 450 MB.
+1,000 simulated visitors, each opening the page and then searching about every ten seconds; client and server on the laptop from
+`results/v1.1/README.md`. No error in any of these:
+
+| | searches | median | 95 % under | 99 % under | slowest |
+|---|---|---|---|---|---|
+| 100,000 papers, ten minutes | 57,128 (and 2,887 comparisons) | 3.9 ms | 6.9 ms | 9.7 ms | 43 ms |
+| Docker with 1 CPU and 1 GB, bundled papers, 40 s | 2,892 | 3.6 ms | 7.9 ms | 32 ms | 102 ms |
+| Docker with 1 CPU and 1 GB, 100,000 papers, 40 s | 2,819 | 6.3 ms | 396 ms | 594 ms | 680 ms |
+
+The server needed 170 MB with the bundled papers and up to 730 MB while loading 100,000. A rented CPU is slower than this laptop's, so run the test
+against your own host before you announce the site.
+
+An earlier ten-minute run, while other work ran on the laptop, had a pause of about 3 seconds. 55 of 59,870 requests were then refused as
+"busy". The limit was too low for what piles up in a pause; now a server frozen for 5 seconds refuses nobody.
 
 Tests: `python -m unittest web.test_web`. Load: `python -m web.loadtest --users 1000 --minutes 10`.
