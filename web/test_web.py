@@ -2,6 +2,7 @@
 Needs web/requirements.txt and libvecdb_c.so; the embedding model is replaced by a fake one."""
 import concurrent.futures
 import datetime
+import gzip
 import http.client
 import itertools
 import json
@@ -229,6 +230,14 @@ class Tests(unittest.TestCase):
         self.assertNotRegex(page.decode(), r"<script(?![^>]*\bsrc=)|\son\w+=|\sstyle=")  # the policy would block them
         for link in re.findall(r'(?:src|href)="([\w.]+)"', page.decode()):
             self.assertEqual(self.server.ask("GET", "/" + link)[0], 200, link)
+        tag = self.server.ask("GET", "/app.js")[1]["etag"]
+        status, h, body = self.server.ask("GET", "/app.js", headers={"If-None-Match": tag})
+        self.assertEqual((status, body), (304, b""))
+        self.assertIn("content-security-policy", h)
+        status, h, body = self.server.ask("GET", "/app.js", headers={"Accept-Encoding": "gzip"})
+        self.assertEqual(h["content-encoding"], "gzip")
+        self.assertEqual(gzip.decompress(body), self.server.ask("GET", "/app.js")[2])
+        self.assertEqual(self.server.ask("HEAD", "/")[0::2], (200, b""))
         status, h, data = self.server.ask("GET", "/api/paper/3")
         self.assertEqual((status, json.loads(data)["arxiv_id"]), (200, self.rows[3][0]["arxiv_id"]))
         self.assertEqual(h["cache-control"], "no-store")

@@ -38,7 +38,7 @@ Stage 3, website
 - [x] sample dataset, embedding without PyTorch · HTTP API, limits, error messages
 - [x] interface: first screen, examples, strategy comparison, find similar, how it works, limits
 - [x] getting-started steps and daily set · next-day return, counted without identifying anyone
-- [ ] Docker, deployment notes · load test (1,000 users, 10 minutes)
+- [x] Docker, deployment notes · load test (1,000 users, 10 minutes): no errors, 95 % of searches under 12 ms
 
 Stage 4, bug hunt
 - [x] `docs/BUG_HUNT.md`: API, CLI, C, Python, site; kill, full disk, double open, search against exact scan
