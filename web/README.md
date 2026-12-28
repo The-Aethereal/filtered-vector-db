@@ -76,4 +76,11 @@ docker run --rm -p 8000:8000 -v "$PWD/web/var/full:/data" -e VECDB_WEB_DATA=/dat
 | `GET /api/info`, `/api/paper/N`, `/api/find/ARXIV_ID`, `/healthz` | | |
 | `POST /api/visit` | `kind` | adds one to today's count |
 
+## Load test
+
+`python -m web.loadtest --users 1000 --minutes 10` on the laptop from `results/v1.1/README.md`, client and server on the same machine,
+100,000 papers: 56,698 searches and 2,863 comparisons, no error. Searches: median 5.1 ms, 95 % under 11.8 ms, 99 % under 1.0 s. The
+slow ones were all in the first ten seconds, when everybody opened the page. That is fixed since: in the same rush pages now take 1 ms
+(784 ms before) and 99 % of the searches 146 ms. The server used about 0.6 of one core and 450 MB.
+
 Tests: `python -m unittest web.test_web`. Load: `python -m web.loadtest --users 1000 --minutes 10`.

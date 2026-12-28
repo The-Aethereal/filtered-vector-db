@@ -8,6 +8,8 @@ the engine allows one process per directory, and searches run on several threads
 import argparse
 import asyncio
 import contextlib
+import gzip
+import hashlib
 import json
 import logging
 import math
@@ -20,10 +22,10 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.requests import ClientDisconnect
-from starlette.responses import JSONResponse
+from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect, Request
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 from uvicorn.protocols.http.httptools_impl import HttpToolsProtocol
 
 from . import embed
@@ -283,6 +285,39 @@ async def not_found(request, exc):
                  "There is nothing at this address." if exc.status_code == 404 else "This address does not accept that.")
 
 
+class Files:
+    """The files in static/, read and compressed once at the start. When a link to the site is posted, everybody
+    opens the page in the same minute; compressing it again for each visitor was most of that work."""
+    TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+             ".json": "application/json", ".svg": "image/svg+xml"}
+
+    def __init__(self, directory):
+        self.files = {}
+        for name in os.listdir(directory):
+            with open(os.path.join(directory, name), "rb") as f:
+                raw = f.read()
+            headers = {"ETag": '"%s"' % hashlib.sha256(raw).hexdigest()[:20], "Vary": "Accept-Encoding",
+                       "Content-Type": self.TYPES[os.path.splitext(name)[1]], "Cache-Control": "no-cache"}
+            packed = dict(headers, **{"Content-Encoding": "gzip"})
+            self.files["/" + name] = (Response(raw, headers=headers), Response(gzip.compress(raw, 9), headers=packed),
+                                      Response(status_code=304, headers={k: headers[k] for k in ("ETag", "Cache-Control", "Vary")}))
+        self.files["/"] = self.files["/index.html"]
+
+    async def __call__(self, scope, receive, send):
+        request = Request(scope)
+        if request.method not in ("GET", "HEAD"):
+            raise HTTPException(405)
+        found = self.files.get(scope["path"])
+        if found is None:
+            raise HTTPException(404)
+        plain, packed, same = found
+        if plain.headers["etag"] in request.headers.get("if-none-match", ""):
+            answer = same
+        else:
+            answer = packed if "gzip" in request.headers.get("accept-encoding", "") else plain
+        await answer(scope, receive, send)
+
+
 class SecurityHeaders:
     """The page loads only its own files, cannot be framed, and sends no address to other sites."""
     HEADERS = [(b"content-security-policy", b"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -297,8 +332,7 @@ class SecurityHeaders:
     async def __call__(self, scope, receive, send):
         async def with_headers(message):
             if message["type"] == "http.response.start":
-                headers = message.setdefault("headers", [])
-                headers.extend(self.HEADERS)
+                headers = message["headers"] = list(message.get("headers", ())) + self.HEADERS
                 if not any(k.lower() == b"cache-control" for k, _ in headers):
                     headers.append((b"cache-control", b"no-cache"))  # keep a copy, ask if it changed
             await send(message)
@@ -349,7 +383,7 @@ def make_app(data_dir, model_dir=embed.DEFAULT_DIR, state_dir=None, rate=None, b
             Route("/api/compare", compare, methods=["POST"]), Route("/api/paper/{id:int}", paper),
             Route("/api/find/{arxiv_id:path}", find),
             Route("/api/daily", daily, methods=["POST"]), Route("/api/visit", visit, methods=["POST"]),
-            Route("/healthz", health), Mount("/", StaticFiles(directory=os.path.join(HERE, "static"), html=True)),
+            Route("/healthz", health), Mount("/", Files(os.path.join(HERE, "static"))),
         ],
         middleware=[Middleware(SecurityHeaders), Middleware(GZipMiddleware, minimum_size=800, compresslevel=5)],
         exception_handlers={404: not_found, 405: not_found}, lifespan=lifespan)
