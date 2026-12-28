@@ -75,6 +75,7 @@ std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c,
   o.schema.attrs = c.attrs;
   o.metric = c.metric;
   o.sync = sync;
+  if (sync == SyncPolicy::None) o.checkpoint_every = 0;  // bulk load: one checkpoint at the end
   auto r = VecDB::Open(o);
   if (is_error(r)) die("Open: " + std::get<Status>(r).ToString());
   return std::get<std::unique_ptr<VecDB>>(std::move(r));

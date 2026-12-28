@@ -264,6 +264,7 @@ int CmdLoad(const Args& a) {
     o = NewDbOptions(a, dir, vs.dim, names);
   }
   o.sync = SyncPolicy::None;
+  o.checkpoint_every = 0;  // one checkpoint at the end is enough
   auto db = OpenDb(o);
   const uint32_t dim = db->settings().dim;
   const size_t n_attrs = db->settings().schema.attrs.size();

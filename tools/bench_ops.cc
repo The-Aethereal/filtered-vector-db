@@ -55,6 +55,9 @@ std::unique_ptr<VecDB> OpenDb(const std::string& dir, uint32_t dim, uint32_t efc
   o.schema.attrs = {"few", "many"};
   o.hnsw.ef_construction = efc;
   o.sync = sync;
+#ifdef VECDB_HAS_BATCH
+  o.checkpoint_every = 0;  // every checkpoint here is measured
+#endif
   auto r = VecDB::Open(o);
   if (is_error(r)) Die(std::get<Status>(r).ToString());
   return std::get<std::unique_ptr<VecDB>>(std::move(r));

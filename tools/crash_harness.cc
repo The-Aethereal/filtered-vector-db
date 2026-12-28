@@ -3,7 +3,8 @@
 //   crash_harness [--runs N] [--dim D] [--seed S] [--dir PATH] [--max-ms M] [--min-ms M]
 //
 // Each run: fork a child that opens a VecDB (SyncPolicy::EveryRecord) in a fresh directory and
-// runs a deterministic random workload (insert / remove / checkpoint). Before each operation the
+// runs a deterministic random workload (insert / batch / remove / checkpoint / compact, and
+// automatic checkpoints). Before each operation the
 // child writes "B <op> <id>" to a pipe, after the DB acked it "K <op> <id>" (op: I, R, C). The
 // parent SIGKILLs the child after a random delay, then reopens the DB in-process and checks:
 //   * every acked insert (not removed, not attempted-removed) is present with its exact vector;
@@ -79,6 +80,7 @@ Options make_options(const Config& c, const std::string& dir) {
   o.hnsw.M0 = 16;
   o.hnsw.ef_construction = 32;
   o.sync = SyncPolicy::EveryRecord;
+  o.checkpoint_every = 150;
   return o;
 }
 
@@ -104,10 +106,27 @@ void ack(int fd, char kind, char op, uint64_t id) {
   for (uint64_t step = 0; step < 5'000'000; ++step) {
     const uint64_t pick = splitmix(rs) % 100;
     Status st;
-    if (pick < 2) {
+    if (pick < 3) {  // two checkpoints for each compaction; both write a snapshot
       ack(fd, 'B', 'C', 0);
-      st = db->Checkpoint();
+      st = pick < 2 ? db->Checkpoint() : db->Compact();
       if (st.ok()) ack(fd, 'K', 'C', 0);
+    } else if (pick < 7) {
+      const uint64_t n = 2 + splitmix(rs) % 30;
+      const AttrValue av{0, static_cast<uint32_t>(n % 7)};
+      std::vector<std::vector<float>> vecs;
+      for (uint64_t i = 0; i < n; ++i) vecs.push_back(vec_of(seed, next_id + i, c.dim));
+      std::vector<InsertItem> items;
+      for (uint64_t i = 0; i < n; ++i) {
+        ack(fd, 'B', 'I', next_id + i);
+        items.push_back({next_id + i, vecs[i], std::span<const AttrValue>(&av, 1)});
+      }
+      st = db->InsertBatch(items);
+      if (st.ok())
+        for (uint64_t i = 0; i < n; ++i) {
+          ack(fd, 'K', 'I', next_id + i);
+          live.push_back(next_id + i);
+        }
+      next_id += n;
     } else if (pick < 17 && !live.empty()) {
       const size_t idx = splitmix(rs) % live.size();
       const uint64_t id = live[idx];

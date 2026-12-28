@@ -20,7 +20,8 @@ node ids become user ids.
 ## Rules that must never break
 
 1. Log before apply. An ack under `EveryRecord` means fsynced.
-2. Lock order: `writer_mutex`, then `state_mutex`. No fsync while `state_mutex` is held exclusively.
+2. Lock order: `writer_mutex`, then `state_mutex`. No fsync, snapshot or rebuild while `state_mutex` is held exclusively. Only
+   the holder of `writer_mutex` changes the state.
 3. A failed append or fsync is never retried: it poisons the database until it is reopened.
 4. Old files are deleted last, after the new snapshot, its rename and the new log segment are durable. The two newest
    snapshots stay, with every log segment the older one needs.
@@ -47,8 +48,8 @@ Stage 5, competitors
 
 Stage 6, 10x and engine
 - [ ] profile the path a user waits for (F12), then the engine
-- [ ] F5 delete · F6 ranges · F7 searches during checkpoint and compaction · F8 automatic both
-- [ ] batch insert · F9 planner on clustered data · all of it in C and Python (F11b)
+- [x] F5 delete · F6 ranges · F7 searches during checkpoint and compaction · F8 automatic both · batch insert
+- [ ] F9 planner on clustered data · all of it in C and Python (F11b)
 
 Stage 7, tests
 - [ ] keep, speed up, merge or delete each test; coverage and mutation proof; 20 runs, also under load

@@ -36,6 +36,8 @@ class Status {
   bool ok() const { return code_ == Code::kOk; }
   Code code() const { return code_; }
   const std::string& message() const { return msg_; }
+  // The same error with `where` in front of the message.
+  Status WithContext(const std::string& where) const { return Status(code_, where + ": " + msg_); }
   std::string ToString() const;  // e.g. "Corruption: bad CRC at offset 120"
 
  private:

@@ -44,6 +44,7 @@ class DbTest : public ::testing::Test {
     o.schema.attrs = {"a", "b"};
     o.hnsw.ef_construction = 50;
     o.sync = sync;
+    o.checkpoint_every = 0;  // these tests replay the log
     o.env = env;
     return o;
   }
