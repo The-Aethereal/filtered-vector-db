@@ -529,7 +529,14 @@ protects the server instead. No login, no cookies; return visits are counted as 
 
 **Q76. How does the site find exact names if it searches by meaning?**
 It merges two rankings with reciprocal rank fusion: nearest vectors, and papers that contain every typed word. arXiv numbers went from 0 % to
-100 % found. A plain question rarely has all its words in one paper, so it is not affected.
+100 % found, and a name plus one more word of a title from 33 % to 92 %. A plain question rarely has all its words in one paper, so it is
+not affected.
+
+**Q77. You deleted tests. How do you know the suite still protects you?**
+Coverage of `src/` is the same (96.31 %), but coverage only says that a line ran. So a script breaks 25 important lines one at a time, for
+example the fsync before an acknowledgement, and each time a test must fail. The first run found a gap that the old suite had too: strict
+traversal could measure nodes that fail the filter. The answers stay right, only the speed is lost, so no test had noticed. Most of the time saved
+came from putting temporary databases in memory: four tests had waited 543 of 657 s for fsync, and what a real disk does is tested elsewhere.
 
 ---
 
