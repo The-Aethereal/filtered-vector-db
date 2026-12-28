@@ -33,6 +33,8 @@ the full history.
 
 ### Added
 
+- **Automatic checkpoints**, on by default: after 10,000 writes and a quarter of the vector count, so the log and the next
+  open stay short. `Options::checkpoint_every = 0` turns them off. Automatic compaction (`compact_at`) is off by default.
 - **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare
   the four strategies on the same question, reading list and daily set in the browser. Read-only.
 - `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`.
@@ -42,6 +44,9 @@ the full history.
 
 ### Faster
 
+- **Searches run during `Checkpoint()` and `Compact()`.** Compacting 40,000 x 64-d vectors stalled a search for 12.6 s; the
+  slowest search is now under 0.1 s. Writes still wait (ADR 0016).
+- `InsertBatch` shares one fsync between many inserts (ADR 0017).
 - Deletes no longer slow down with the number of distinct attribute values: 0.43 ms -> 0.002 ms with 40,000 values.
 - Range filters over many distinct values read the column once instead of merging a bitmap per value: the filter part of a
   search is 3x faster at 40,000 rows and 6x at 200,000.

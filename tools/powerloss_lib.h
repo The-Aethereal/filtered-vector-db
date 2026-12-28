@@ -1,6 +1,7 @@
 // Power-loss loop core, shared by tests/unit/test_powerloss.cc and tools/powerloss_loop.cc.
-// One iteration: random insert/remove/checkpoint workload on a VecDB over FaultInjectionEnv, an
-// optional injected Sync/Append failure, SimulatePowerLoss(seed), reopen on the real env, check:
+// One iteration: random insert/batch/remove/checkpoint/compact workload on a VecDB over
+// FaultInjectionEnv, an optional injected Sync/Append failure, SimulatePowerLoss(seed), reopen on
+// the real env, check:
 //   recovered live set == live set after some prefix p of the attempted data ops, where p is at
 //   least the number of ops that were durable (EveryRecord: every acked op; EveryN: up to the last
 //   successful Checkpoint) and at most the number of attempted ops. So every durable record is
@@ -36,7 +37,8 @@ inline std::vector<float> VecOf(VecId id) {
   return v;
 }
 
-inline Options MakeOptions(const std::string& dir, SyncPolicy sync, Env* env) {
+inline Options MakeOptions(const std::string& dir, SyncPolicy sync, Env* env,
+                           uint64_t checkpoint_every = 0) {
   Options o;
   o.dir = dir;
   o.dim = kDim;
@@ -46,6 +48,7 @@ inline Options MakeOptions(const std::string& dir, SyncPolicy sync, Env* env) {
   o.hnsw.ef_construction = 32;
   o.sync = sync;
   o.env = env;
+  o.checkpoint_every = checkpoint_every;
   return o;
 }
 
@@ -78,13 +81,32 @@ inline std::string RunIteration(uint64_t seed, SyncPolicy sync, const std::strin
   const std::string tag = "seed=" + std::to_string(seed) +
                           (sync == SyncPolicy::EveryRecord ? " EveryRecord" : " EveryN") + ": ";
   {
-    auto r = VecDB::Open(MakeOptions(dir, sync, &fenv));
+    // One iteration in three also checkpoints by itself, inside an insert or a remove.
+    auto r = VecDB::Open(MakeOptions(dir, sync, &fenv, rnd(3) == 0 ? 10 + rnd(20) : 0));
     if (is_error(r)) return tag + "initial Open failed: " + std::get<Status>(r).ToString();
     auto db = std::get<std::unique_ptr<VecDB>>(std::move(r));
 
-    auto do_op = [&](int kind) {  // 0 insert, 1 remove, 2 checkpoint
-      if (kind == 2) {
-        if (db->Checkpoint().ok()) {
+    auto do_op = [&](int kind) {  // 0 insert, 1 remove, 2 checkpoint, 3 compact, 4 batch insert
+      if (kind == 4) {
+        const size_t n = 1 + rnd(12), first = ops.size();
+        std::vector<std::vector<float>> vecs;
+        for (size_t i = 0; i < n; ++i) vecs.push_back(VecOf(next_id + i));
+        std::vector<InsertItem> items;
+        for (size_t i = 0; i < n; ++i) {
+          items.push_back({next_id + i, vecs[i], {}});
+          ops.push_back({true, next_id + i});
+        }
+        next_id += n;
+        if (!db->InsertBatch(items).ok()) {
+          failed = true;  // a prefix of the batch may survive: every p in between is allowed
+          return;
+        }
+        for (size_t i = first; i < ops.size(); ++i) live.push_back(ops[i].id);
+        if (sync == SyncPolicy::EveryRecord) durable = ops.size();
+        return;
+      }
+      if (kind >= 2) {
+        if ((kind == 2 ? db->Checkpoint() : db->Compact()).ok()) {
           durable = ops.size();  // a checkpoint syncs the WAL first
         } else {
           failed = true;
@@ -120,7 +142,9 @@ inline std::string RunIteration(uint64_t seed, SyncPolicy sync, const std::strin
     };
     auto pick = [&]() {
       const uint64_t x = rnd(100);
-      if (x < 15) return 2;
+      if (x < 10) return 2;
+      if (x < 15) return 3;
+      if (x < 22) return 4;
       if (x < 40 && !live.empty()) return 1;
       return 0;
     };
@@ -133,7 +157,8 @@ inline std::string RunIteration(uint64_t seed, SyncPolicy sync, const std::strin
       } else {
         fenv.FailAppendAfter(0);
       }
-      do_op(rnd(4) == 0 ? 2 : 0);
+      static constexpr int kKinds[] = {0, 0, 2, 3, 4};
+      do_op(kKinds[rnd(5)]);
     }
     Status s = fenv.SimulatePowerLoss(loss_seed, keep_prefix);
     if (!s.ok()) return tag + "SimulatePowerLoss: " + s.ToString();

@@ -43,7 +43,9 @@ class WalWriter {
       Env*, const std::string& path, uint32_t dim, uint64_t first_lsn, SyncPolicy,
       std::optional<uint16_t> metric = std::nullopt,
       std::optional<uint32_t> schema_crc = std::nullopt);
-  Status Append(const WalRecord&);
+  // more = true: the caller will append again before it acknowledges anything, so an fsync that the
+  // policy asks for is left to a later Append or Sync.
+  Status Append(const WalRecord&, bool more = false);
   Status Sync();
   uint64_t last_lsn() const;  // first_lsn - 1 before any record
   // True once an Append/Sync failed; every later Append/Sync returns the stored error.

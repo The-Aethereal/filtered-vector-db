@@ -29,8 +29,10 @@ Common to all policies:
   (section 3).
 * **Un-acked writes** (call in flight at crash) may or may not survive; either is allowed.
 * **Checkpoint** first syncs the WAL, so a checkpoint makes everything acked so far durable under
-  any policy. A bulk build (many inserts under `EveryN`/`None`) is **not durable until its final
+  any policy. By default one starts by itself after 10,000 writes (`Options::checkpoint_every`). A bulk build (many inserts under `EveryN`/`None`) is **not durable until its final
   checkpoint**.
+* **`InsertBatch`** shares one fsync. Under `EveryRecord`, OK means that every item is durable. It is not atomic: a crash in
+  the middle leaves the first items of the batch in order, possibly none or all (`TornBatchLeavesAPrefix`).
 * **Recovery is deterministic**: snapshot + WAL replay gives an index byte-identical to a run
   that never crashed (`CheckpointTest.SnapshotPlusWalReplayIsByteIdenticalToNoCrashRun`).
 
@@ -86,6 +88,9 @@ Full spec: wal_format.md section 5. Summary of the distinctions that matter:
 3. Create the new WAL segment at `last_lsn + 1` (header `Sync`, then `SyncDir`). Skipped if the
    open segment has no records.
 4. **Only then** delete old files (retention), then `SyncDir`.
+
+`Compact()` follows the same order with the rebuilt index: its snapshot is the commit point, and only then do searches see
+the new index. If the snapshot fails, nothing has changed. Neither operation blocks searches (ADR 0016).
 
 Retention keeps the **2 newest snapshots** and every WAL segment holding a record newer than the
 *older* kept snapshot. With one snapshot, all segments are kept (fallback = replay from LSN 1).

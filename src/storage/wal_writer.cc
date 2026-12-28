@@ -102,7 +102,7 @@ Status WalWriter::Sync() {
   return SyncFile();
 }
 
-Status WalWriter::Append(const WalRecord& rec) {
+Status WalWriter::Append(const WalRecord& rec, bool more) {
   if (!poison_.ok()) return poison_;
   if (rec.lsn != next_lsn_) {
     return Status::InvalidArgument("WAL lsn " + std::to_string(rec.lsn) + " != expected " +
@@ -158,8 +158,8 @@ Status WalWriter::Append(const WalRecord& rec) {
   ++next_lsn_;
   ++unsynced_;
 
-  if (policy_ == SyncPolicy::EveryRecord ||
-      (policy_ == SyncPolicy::EveryN && unsynced_ >= kWalSyncEveryN)) {
+  if (!more && (policy_ == SyncPolicy::EveryRecord ||
+                (policy_ == SyncPolicy::EveryN && unsynced_ >= kWalSyncEveryN))) {
     return SyncFile();
   }
   return Status::OK();

@@ -89,6 +89,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_c_api.cc
     src/db/c_api.cc  # also built into libvecdb_c.so; compiled here so the test can link it
     tests/unit/test_settings.cc
+    tests/unit/test_maintenance.cc
     tests/unit/test_db_hardening.cc
     tests/unit/test_input_validation.cc
     tests/unit/test_recall_check.cc
