@@ -1,6 +1,6 @@
 # 0004 — CRoaring via FetchContent instead of a vendored amalgamation
 
-Date: 2026-12-20 · Status: accepted (A to confirm in review)
+Date: 2026-12-20 · Status: replaced by ADR 0019
 
 **Decision.** CRoaring v5.7.1 is fetched with FetchContent (like GoogleTest v1.17.0 and Google Benchmark v1.9.4),
 built as its own static library, and its headers are SYSTEM so they can't trip our `-Werror`.

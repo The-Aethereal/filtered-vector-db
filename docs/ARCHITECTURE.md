@@ -352,7 +352,7 @@ Repo structure
 vecdb/
 ├── CMakeLists.txt CMakePresets.json .clang-format .gitignore LICENSE (MIT)
 ├── README.md CHANGELOG.md CONTRIBUTING.md Dockerfile
-├── cmake/          Dependencies.cmake (CRoaring via FetchContent) Sanitizers.cmake Warnings.cmake
+├── cmake/          Dependencies.cmake (pinned downloads) Sanitizers.cmake Warnings.cmake
 ├── include/vecdb/  db.h status.h version.h c_api.h              # public API only
 ├── src/
 │   ├── core/       types.h aligned.h bytes.h rng.h status.cc version.cc
