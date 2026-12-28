@@ -38,7 +38,7 @@ Create and fill
 Search
   vecdb search --dir D (--vec "x,y,..." | --query-file Q.fvecs [--row 0]) [--k 10]
                [--filter "category = 3 AND day BETWEEN 1 AND 7"]
-               [--strategy auto|pre|post|strict|permissive]
+               [--strategy auto|pre|post|strict|permissive] [--ef 100]
                prints id<TAB>distance, nearest first; what the search did goes to stderr
 
 Maintain
@@ -316,6 +316,7 @@ int CmdSearch(const Args& a) {
   }
   const uint64_t k = a.has("k") ? ParseU64(a.get("k"), "--k") : 10;
   const Strategy strat = ParseStrategy(a.get("strategy", "auto"));
+  const uint32_t ef = a.has("ef") ? ParseU32(a.get("ef"), "--ef") : 0;
   auto db = OpenExisting(a);
   const uint32_t dim = db->settings().dim;
   if (q.size() != dim)
@@ -325,7 +326,7 @@ int CmdSearch(const Args& a) {
   const FilterExpr filter = std::get<FilterExpr>(std::move(fr));
 
   SearchStats st;
-  auto r = db->Search(q, k, filter, strat, &st);
+  auto r = db->Search(q, k, filter, strat, &st, ef);
   if (is_error(r)) Fail("search: " + std::get<Status>(r).ToString());
   for (const auto& [id, d] : std::get<std::vector<std::pair<VecId, float>>>(r))
     std::printf("%llu\t%g\n", static_cast<unsigned long long>(id), static_cast<double>(d));

@@ -1,5 +1,7 @@
 #include "vecdb/c_api.h"
 
+#include <algorithm>
+#include <chrono>
 #include <memory>
 #include <new>
 #include <string>
@@ -180,6 +182,11 @@ int vecdb_remove(vecdb_handle* h, uint64_t id) {
 
 int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter, int strategy,
                  uint64_t* out_ids, float* out_dists) {
+  return vecdb_search_ex(h, q, k, filter, strategy, 0, out_ids, out_dists, nullptr);
+}
+
+int vecdb_search_ex(vecdb_handle* h, const float* q, uint32_t k, const char* filter, int strategy,
+                    uint32_t ef, uint64_t* out_ids, float* out_dists, vecdb_search_stats* stats) {
   try {
     if (h == nullptr || q == nullptr || (k > 0 && (out_ids == nullptr || out_dists == nullptr))) {
       SetError("vecdb_search: invalid argument");
@@ -189,32 +196,82 @@ int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter
       SetError("vecdb_search: bad strategy");
       return -1;
     }
+    if (k > INT32_MAX) {  // the count is returned as an int
+      SetError("vecdb_search: k is too large");
+      return -1;
+    }
+    const auto t0 = std::chrono::steady_clock::now();
     auto f = ParseFilterText(*h, filter);
     if (vecdb::is_error(f)) {
       SetError(std::get<vecdb::Status>(f));
       return -1;
     }
-    static constexpr vecdb::Strategy kMap[] = {
-        vecdb::Strategy::Pre, vecdb::Strategy::Post, vecdb::Strategy::TraverseStrict,
-        vecdb::Strategy::TraversePermissive, vecdb::Strategy::Auto};
+    static_assert(static_cast<int>(vecdb::Strategy::Pre) == VECDB_STRATEGY_PRE &&
+                  static_cast<int>(vecdb::Strategy::Post) == VECDB_STRATEGY_POST &&
+                  static_cast<int>(vecdb::Strategy::TraverseStrict) == VECDB_STRATEGY_STRICT &&
+                  static_cast<int>(vecdb::Strategy::TraversePermissive) ==
+                      VECDB_STRATEGY_PERMISSIVE &&
+                  static_cast<int>(vecdb::Strategy::Auto) == VECDB_STRATEGY_AUTO);
+    vecdb::SearchStats st;
     auto r = h->db->Search(std::span<const float>(q, h->dim()), k, std::get<vecdb::FilterExpr>(f),
-                           kMap[strategy]);
+                           static_cast<vecdb::Strategy>(strategy), &st, ef);
     if (vecdb::is_error(r)) {
       SetError(std::get<vecdb::Status>(r));
       return -1;
     }
     const auto& hits = std::get<std::vector<std::pair<vecdb::VecId, float>>>(r);
-    const size_t n = hits.size() < k ? hits.size() : k;
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = 0; i < hits.size(); ++i) {
       out_ids[i] = hits[i].first;
       out_dists[i] = hits[i].second;
     }
+    if (stats != nullptr) {
+      stats->strategy = static_cast<int>(st.strategy);
+      stats->fallback = st.fallback ? 1 : 0;
+      stats->dist_comps = st.dist_comps;
+      stats->hops = st.hops;
+      stats->visited = st.visited;
+      stats->passing = st.passing;
+      stats->ms =
+          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
     g_error.clear();
-    return static_cast<int>(n);
+    return static_cast<int>(hits.size());
   } catch (const std::exception& e) {
     SetError(std::string("vecdb_search: ") + e.what());
     return -1;
   }
+}
+
+int vecdb_get_vector(vecdb_handle* h, uint64_t id, float* out) {
+  try {
+    if (h == nullptr || out == nullptr) {
+      SetError("vecdb_get_vector: invalid argument");
+      return 1;
+    }
+    auto r = h->db->GetVector(id);
+    if (vecdb::is_error(r)) {
+      SetError(std::get<vecdb::Status>(r));
+      return 1;
+    }
+    const auto& v = std::get<std::vector<float>>(r);
+    std::copy(v.begin(), v.end(), out);
+    g_error.clear();
+    return 0;
+  } catch (const std::exception& e) {
+    SetError(std::string("vecdb_get_vector: ") + e.what());
+    return 1;
+  }
+}
+
+int vecdb_get_stats(vecdb_handle* h, vecdb_stats* out) {
+  if (h == nullptr || out == nullptr) {
+    SetError("vecdb_get_stats: invalid argument");
+    return 1;
+  }
+  const vecdb::DbStats s = h->db->stats();
+  out->live = s.live;
+  out->deleted = s.tombstones;
+  return 0;
 }
 
 int vecdb_checkpoint(vecdb_handle* h) {

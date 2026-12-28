@@ -24,6 +24,15 @@ the full history.
 - `vecdb --help` and `--version` work, and usage errors point to them. `--dim`, `--M` and `--efc` values above
   4294967295 are refused instead of wrapping around, and `--attr` can be given in any order.
 
+- **A huge `k` in Python no longer allocates memory for results that cannot exist.** Any call on a closed `VecDB` raises
+  `VecDBError` instead of passing a null handle.
+
+### Added
+
+- `ef` (search effort) per search, search statistics with the strategy that ran, live and deleted counts, and reading a
+  stored vector back: in C++ (`VecDB::Search`, `GetVector`), C (`vecdb_search_ex`, `vecdb_get_stats`,
+  `vecdb_get_vector`) and Python (`search_with_stats`, `stats`, `get_vector`). The CLI has `search --ef`.
+
 ### Changed
 
 - New cosine databases made by the CLI use the engine's cosine metric, so `vecdb search` prints `1 - cos` for them.

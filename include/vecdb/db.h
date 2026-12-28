@@ -63,9 +63,14 @@ class VecDB {
   Status Insert(VecId, std::span<const float>,
                 std::span<const AttrValue>);  // AlreadyExists if live
   Status Remove(VecId);                       // NotFound if unknown or deleted
+  // ef: how many candidates a graph search keeps. More is slower and finds more of the true
+  // nearest vectors; at least k is used. 0 = max(k, kDefaultEf). An exact scan (Pre) ignores it.
+  static constexpr size_t kDefaultEf = 100;
   Result<std::vector<std::pair<VecId, float>>> Search(std::span<const float> q, size_t k,
                                                       const FilterExpr&, Strategy = Strategy::Auto,
-                                                      SearchStats* = nullptr);
+                                                      SearchStats* = nullptr, size_t ef = 0);
+  // The stored vector of a live id, NotFound otherwise (normalised if settings().normalized).
+  Result<std::vector<float>> GetVector(VecId) const;
   DbStats stats() const;  // additive: tombstone ratio for the compaction trigger
   Status Checkpoint();    // snapshot + WAL rotation
   Status Compact();       // rebuild without tombstones
