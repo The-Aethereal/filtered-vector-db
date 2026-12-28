@@ -1,15 +1,13 @@
-**Unfinished: see "Resume here" in [V1_1_PLAN.md](V1_1_PLAN.md). Lines marked TO DO are not measured yet.**
-
 # The test purge of v1.1
 
-230 tests in v1.0.1. 21 deleted or merged into another, 12 made faster, 197 kept as they were. v1.1 added its own.
+230 tests in v1.0.1. 21 deleted or merged into another, 12 made faster, 197 kept as they were. v1.1 added its own; 232 run now.
 
 | Debug build, same machine | v1.0.1's suite as it ran | the same with files in memory | after the purge |
 |---|---|---|---|
-| sum of all test times | 657 s | 107 s | **25 s** |
+| sum of all test times | 657 s | 107 s | **27 s** |
 | tests over 1 s | 21 | 24 | 8 |
-| `ctest -j 6` | about 200 s | 28 s | **6 s** |
-| line coverage of `src/` | | 96.31 % | TO DO (96.22 % before the missing `auto` test is added) |
+| `ctest -j 6` | about 200 s | 28 s | **5 s** |
+| line coverage of `src/` | | 96.31 % | **96.31 %** (3,028 of 3,144 lines, as before) |
 
 The middle column already contains v1.1's new tests, so the comparison is on equal terms. Most of the 657 s was waiting for this laptop's
 disk: four tests with thousands of fsyncs took 543 s.
@@ -54,9 +52,14 @@ A hang now fails after 5 minutes instead of 20.
 sync and rename, checksums, retention, the commit point of a compaction, torn tails, the budget and fallback of a search, the planner's
 density rule and so on.
 
-TO DO: 5 of 23 mutants were run, all 5 were caught.
+All 25 are caught. The first full run was worth it:
+
+- After the purge no test ran the planner's look around the query inside `search_filtered` (3 lines). `FilterStrategies.AutoLooksAroundTheQuery` does now.
+- One mutant survived, and v1.0.1's suite would not have caught it either: strict traversal could measure nodes that fail the filter. The
+  results stay right, only the reason to use it is gone. `FilterStrategies.StrictMeasuresOnlyPassingNodes` checks the exact count.
 
 `ConcurrencyTest` once hung under WSL2 because a checkpoint held every lock during slow fsyncs. Searches no longer wait for
 that (ADR 0016), and `MaintenanceTest` proves it with a gate instead of a clock.
 
-**Stability:** TO DO: 20 runs, half of them under load.
+**Stability:** 20 of 20 runs passed: 10 on a quiet machine (4.5 to 5.1 s each), 10 while every core was busy and two sanitizer builds ran
+(10.0 to 12.8 s). Address, undefined-behaviour and thread sanitizers and a Clang build pass as well.
