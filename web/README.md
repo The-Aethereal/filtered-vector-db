@@ -35,6 +35,9 @@ for 100,000 papers.
 5. Check: `curl https://your-site/healthz` answers `{"ok":true,...}`; search once; open the page on a phone.
 6. The next day: `docker exec <container> /venv/bin/python -m web.visits /state/visits.json` shows how many came back.
 
+The page links to documents on the branch `v1.1`, because `main` does not have them yet. After merging, replace
+`/blob/v1.1/` with `/blob/main/` in `static/index.html`.
+
 To update, build the new image and restart: starting takes about a second, and nothing but `/state` needs to be kept.
 
 | Variable | Default | Meaning |

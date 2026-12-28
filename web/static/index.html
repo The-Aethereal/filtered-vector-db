@@ -85,6 +85,36 @@
   <ol id="saved-list" class="papers"></ol>
 </section>
 
+<section class="promises" aria-labelledby="promises-title">
+  <h2 id="promises-title">What annoys people about tools like this</h2>
+  <p>We read the critical reviews of similar services and checked ourselves against each complaint.</p>
+  <div class="two">
+    <div>
+      <h3>Not here</h3>
+      <ul class="yes">
+        <li><b>No trial that turns into a bill.</b> There is no account, no payment and no free allowance that runs out.</li>
+        <li><b>No invented papers.</b> Nothing is written by an AI. Every result is a real arXiv record, and its link opens that paper.</li>
+        <li><b>No paywall at the end.</b> Every paper found here can be read for free on arXiv.</li>
+        <li><b>No long wait.</b> A search takes a few thousandths of a second on the server.
+          <a href="https://github.com/The-Aethereal/filtered-vector-db/blob/v1.1/results/v1.1/README.md" rel="noopener">Measurements</a></li>
+        <li><b>Exact words work.</b> Type a title, a name or an arXiv number and that paper comes first or close to it.</li>
+        <li><b>A filter does not hide good results.</b> If ten papers pass your filter, you get ten.
+          <a href="https://github.com/The-Aethereal/filtered-vector-db/blob/v1.1/results/arxiv/2026-12-26_d100k.md" rel="noopener">Tested against exact answers</a></li>
+      </ul>
+    </div>
+    <div>
+      <h3>Still true here</h3>
+      <ul class="no">
+        <li><b>The collection is small and fixed.</b> For a rare subject, the closest paper may not be close. The match value tells you.</li>
+        <li><b>Titles and summaries only.</b> It cannot answer a question or look inside a paper.</li>
+        <li><b>For developers:</b> the database runs on Linux only, keeps all vectors in memory, and its fields are numbers that are fixed
+          when a database is created.</li>
+      </ul>
+      <p><a href="https://github.com/The-Aethereal/filtered-vector-db/blob/v1.1/docs/COMPETITOR_REVIEWS.md" rel="noopener">All 23 complaints, with sources and proof</a></p>
+    </div>
+  </div>
+</section>
+
 <section class="about" aria-labelledby="about-title">
   <h2 id="about-title">Under the hood</h2>
   <p>This site is the demo of a small database that a team of students wrote from scratch. Open what interests you.</p>
@@ -107,7 +137,7 @@
     </dl>
     <p>A <b>planner</b> looks at how many papers pass and how many do so near your question, then picks one. After a search,
       “Compare all four” runs the same question every way, so you can see whether it chose well.</p>
-    <p><a href="https://github.com/The-Aethereal/filtered-vector-db/blob/main/docs/DESIGN.md" rel="noopener">The full design</a></p>
+    <p><a href="https://github.com/The-Aethereal/filtered-vector-db/blob/v1.1/docs/DESIGN.md" rel="noopener">The full design</a></p>
   </details>
 
   <details id="numbers"><summary>Results: how fast and how accurate</summary>
