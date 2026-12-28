@@ -115,6 +115,13 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(0 <= x["found"] <= x["of"] == 10 for x in r["runs"]))
         self.assertEqual(r["runs"][1]["found"], 10)
 
+    def test_a_campus_behind_one_address_fits_the_default_limits(self):
+        now = [0.0]
+        r = RateLimiter(300, 900, clock=lambda: now[0])
+        for _ in range(600):  # 1,000 people for ten minutes: 100 requests a second, 1 in 20 a comparison
+            now[0] += 1
+            self.assertEqual([r.wait("campus", c) for c in [1] * 95 + [8] * 5], [0] * 100)
+
     def test_bad_input_gets_a_clear_error(self):
         good = {"text": "x"}
         cases = [b"", b"{", b"[]", b"null", b"1", b"\xff\xfe", b"[" * 3000, {}, {"text": ""}, {"text": "  "}, {"text": 5},

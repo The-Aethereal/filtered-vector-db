@@ -118,7 +118,7 @@ def endpoint(cost):
         async def run(request):
             s = request.app.state
             who = client_of(request.client and request.client.host, request.headers.get("x-forwarded-for"), s.proxies)
-            wait = s.limiter.wait(who, cost)
+            wait = s.limiter.wait(who, cost) if cost else 0
             if wait:
                 return error(429, "too_many_requests", "That was a lot of requests. Please try again in a moment.",
                              Retry_After=math.ceil(wait))
@@ -149,7 +149,7 @@ async def on_thread(state, call, *args, **kwargs):
         state.waiting -= 1
 
 
-@endpoint(cost=1)
+@endpoint(cost=0)  # a constant answer: a whole class opening the page must not use up its limit
 async def info(request):
     return dict(request.app.state.searcher.info, source=SOURCE, limits={"k": MAX_K, "text": MAX_TEXT})
 
@@ -269,7 +269,7 @@ def make_app(data_dir, model_dir=embed.DEFAULT_DIR, state_dir=None, rate=None, b
         s = app.state
         s.searcher = Searcher(data_dir, embedder)
         s.visits = Visits(os.path.join(state_dir, "visits.json"))
-        s.limiter = RateLimiter(rate or env_int("VECDB_WEB_RATE", 120), burst or env_int("VECDB_WEB_BURST", 240))
+        s.limiter = RateLimiter(rate or env_int("VECDB_WEB_RATE", 300), burst or env_int("VECDB_WEB_BURST", 900))
         s.proxies = env_int("VECDB_WEB_PROXIES", 0)
         threads = env_int("VECDB_WEB_THREADS", min(8, os.cpu_count() or 2))
         s.pool = anyio.CapacityLimiter(threads)
