@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 
 import numpy as np
 import uvicorn
@@ -137,6 +138,36 @@ class Tests(unittest.TestCase):
                 self.assertRegex(r["error"]["message"], r"\w{3}.*[.]$")
         self.assertEqual(self.post("/api/search", b" " * 5000)[0], 413)
 
+    def test_hostile_connections(self):
+        def raw(data, wait=5):
+            s = socket.create_connection(("127.0.0.1", self.server.port), timeout=wait)
+            with s:
+                try:
+                    s.sendall(data)
+                    return s.recv(100)
+                except ConnectionError:
+                    return b""
+        self.assertEqual(self.server.ask("GET", "/api/paper/" + "9" * 40)[0], 400)
+        self.assertEqual(raw(b"GET / HTTP/1.1\r\nX: " + b"y" * 200_000), b"")  # endless header: cut off
+        self.assertIn(b"200", raw(b"GET / HTTP/1.1\r\nHost: x\r\nX: " + b"y" * 5000 + b"\r\n\r\n"))
+        with unittest.mock.patch.object(app.Protocol, "SECONDS", 0.3):
+            t = time.monotonic()
+            self.assertEqual(raw(b"GET / HTT"), b"")  # never finished: closed
+            self.assertEqual(raw(b""), b"")  # nothing sent: closed
+            self.assertLess(time.monotonic() - t, 3)
+        with self.assertNoLogs("web", "ERROR"):  # a visitor who leaves is not an error
+            s = socket.create_connection(("127.0.0.1", self.server.port))
+            s.sendall(b"POST /api/search HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\n\r\n{")
+            time.sleep(0.05)
+            s.close()
+            time.sleep(0.1)
+        c = http.client.HTTPConnection("127.0.0.1", self.server.port)  # one connection, many requests
+        for _ in range(30):
+            c.request("POST", "/api/search", b'{"like": 3, "k": 2}')
+            r = c.getresponse()
+            self.assertEqual((r.status, len(json.loads(r.read())["results"])), (200, 2))
+        c.close()
+
     def test_nothing_can_write(self):
         before = sorted(os.listdir(os.path.join(self.data, "db")))
         for method in ("PUT", "DELETE", "PATCH"):
@@ -189,7 +220,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((status, json.loads(data)["arxiv_id"]), (200, self.rows[3][0]["arxiv_id"]))
         self.assertEqual(h["cache-control"], "no-store")
         status, _, data = self.server.ask("GET", "/api/find/" + self.rows[3][0]["arxiv_id"])
-        self.assertEqual(json.loads(data), {"id": 3})
+        self.assertEqual((json.loads(data)["id"], json.loads(data)["title"]), (3, build.plain(self.rows[3][0]["title"])))
         self.assertEqual(self.server.ask("GET", "/api/find/nope")[0], 400)
 
     def test_visits_count_days_and_nothing_else(self):

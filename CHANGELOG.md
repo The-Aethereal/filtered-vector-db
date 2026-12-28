@@ -27,8 +27,15 @@ the full history.
 - **A huge `k` in Python no longer allocates memory for results that cannot exist.** Any call on a closed `VecDB` raises
   `VecDBError` instead of passing a null handle.
 
+- **A NUL character no longer cuts a filter or an attribute name short in Python**, and a filter that is not text is refused
+  instead of ignored. Wrong argument types raise `VecDBError` with an explanation.
+- **The CLI refuses flags it does not know.** `--filtr` used to search without a filter.
+
 ### Added
 
+- **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare
+  the four strategies on the same question, reading list and daily set in the browser. Read-only.
+- `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`.
 - `ef` (search effort) per search, search statistics with the strategy that ran, live and deleted counts, and reading a
   stored vector back: in C++ (`VecDB::Search`, `GetVector`), C (`vecdb_search_ex`, `vecdb_get_stats`,
   `vecdb_get_vector`) and Python (`search_with_stats`, `stats`, `get_vector`). The CLI has `search --ef`.

@@ -20,9 +20,11 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.gzip import GZipMiddleware
+from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
+from uvicorn.protocols.http.httptools_impl import HttpToolsProtocol
 
 from . import embed
 from .limits import RateLimiter, client_of
@@ -50,6 +52,45 @@ class TooLarge(Exception):
     pass
 
 
+class TooSlow(Exception):
+    pass
+
+
+class Protocol(HttpToolsProtocol):
+    """uvicorn's HTTP parser waits for ever for the end of the request headers and lets them grow without
+    limit. This gives each request 10 seconds and 32 KB for them."""
+    SECONDS, BYTES = 10, 32 * 1024
+    _timer = None
+    _seen = 0
+
+    def data_received(self, data):
+        if self._timer is None:
+            self._timer = self.loop.call_later(self.SECONDS, self.transport.abort)
+        if self._timer is not True:
+            self._seen += len(data)
+            if self._seen > self.BYTES + MAX_BODY:
+                return self.transport.abort()
+        super().data_received(data)
+
+    def on_headers_complete(self):
+        self._timer.cancel()
+        self._timer = True  # reading the body has its own limits: read_json
+        super().on_headers_complete()
+
+    def on_response_complete(self):
+        self._timer, self._seen = None, 0
+        super().on_response_complete()
+
+    def connection_made(self, transport):
+        super().connection_made(transport)
+        self._timer = self.loop.call_later(self.SECONDS, transport.abort)
+
+    def connection_lost(self, exc):
+        if self._timer not in (None, True):
+            self._timer.cancel()
+        super().connection_lost(exc)
+
+
 def error(status, code, message, **headers):
     return JSONResponse({"error": {"code": code, "message": message}}, status,
                         {k.replace("_", "-"): str(v) for k, v in headers.items()})
@@ -58,10 +99,14 @@ def error(status, code, message, **headers):
 # ---- checking input ----
 async def read_json(request):
     body = b""
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_BODY:
-            raise TooLarge
+    try:
+        async with asyncio.timeout(10):
+            async for chunk in request.stream():
+                body += chunk
+                if len(body) > MAX_BODY:
+                    raise TooLarge
+    except TimeoutError:
+        raise TooSlow from None
     try:
         data = json.loads(body)
     except (ValueError, RecursionError):
@@ -128,6 +173,10 @@ def endpoint(cost):
                 return error(400, "bad_request", str(e))
             except TooLarge:
                 return error(413, "too_large", "The request is too large.", Connection="close")
+            except TooSlow:
+                return error(408, "too_slow", "The request took too long to arrive.", Connection="close")
+            except ClientDisconnect:
+                return error(400, "gone", "The client went away.")  # nobody is there to read it
             except Busy:
                 return error(503, "busy", "The site is very busy right now. Please try again in a few seconds.",
                              Retry_After=3)
@@ -178,7 +227,8 @@ async def compare(request):
 
 @endpoint(cost=1)
 async def paper(request):
-    found = await on_thread(request.app.state, request.app.state.searcher.papers, [request.path_params["id"]])
+    i = request.path_params["id"]
+    found = i < 2**32 and await on_thread(request.app.state, request.app.state.searcher.papers, [i])
     if not found:
         raise BadRequest("There is no paper with this number here.")
     return found[0]
@@ -186,11 +236,11 @@ async def paper(request):
 
 @endpoint(cost=1)
 async def find(request):
-    """The number of the paper with this arXiv id (the map knows papers by that id)."""
+    """The paper with this arXiv id. Links and the map use that id: our numbers change with the collection."""
     i = await on_thread(request.app.state, request.app.state.searcher.find, request.path_params["arxiv_id"])
     if i is None:
         raise BadRequest("This paper is not in the collection.")
-    return {"id": i}
+    return (await on_thread(request.app.state, request.app.state.searcher.papers, [i]))[0]
 
 
 @endpoint(cost=2)
@@ -306,7 +356,7 @@ def make_app(data_dir, model_dir=embed.DEFAULT_DIR, state_dir=None, rate=None, b
 
 
 # No access log: it would record addresses. Failures are still logged.
-SERVER = {"access_log": False, "log_level": "warning", "timeout_keep_alive": 15, "backlog": 2048,
+SERVER = {"http": Protocol, "access_log": False, "log_level": "warning", "timeout_keep_alive": 15, "backlog": 2048,
           "limit_concurrency": 8000, "server_header": False}
 
 

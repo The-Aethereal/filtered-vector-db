@@ -29,8 +29,15 @@ const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1)
 const fresh = () => ({ saved: [], follows: [], steps: {}, first: null, last: null, hidden: false });
 let mine = fresh();
 try {
-  const old = JSON.parse(localStorage.getItem(KEY));
-  if (old && Array.isArray(old.saved) && Array.isArray(old.follows)) mine = { ...fresh(), ...old };
+  const old = JSON.parse(localStorage.getItem(KEY)) ?? {};
+  const list = (x) => (Array.isArray(x) ? x : []);
+  const date = (x) => (/^\d{4}-\d\d-\d\d$/.test(x) ? x : null);
+  mine = {  // take only what has the right form: older versions or other software may have written it
+    saved: list(old.saved).filter((p) => p && typeof p.arxiv_id === "string" && typeof p.title === "string" && typeof p.abstract === "string"),
+    follows: list(old.follows).filter((t) => t && typeof t.text === "string" && t.text).slice(0, 5),
+    steps: Object.fromEntries(Object.entries(old.steps ?? {}).filter(([, d]) => date(d))),
+    first: date(old.first), last: date(old.last), hidden: old.hidden === true,
+  };
 } catch { /* private mode or damaged data: start fresh */ }
 function keep() {
   try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch { /* still works until the page is closed */ }
@@ -78,7 +85,7 @@ function card(p, { match = false, because = null } = {}) {
       because && el("span", {}, "from “" + because + "”")),
     summary,
     el("div", { class: "actions" }, save, more,
-      el("button", { type: "button", onclick: () => go({ like: p.id, title: p.title }) }, "More like this")));
+      el("button", { type: "button", onclick: () => go({ like: p.arxiv_id, title: p.title }) }, "More like this")));
 }
 const isSaved = (id) => mine.saved.some((s) => s.arxiv_id === id);
 function paintSave(b) {
@@ -98,7 +105,7 @@ function toggleSaved(p) {
 // ---- searching ----
 let info = null, now = null, running = null;
 const filters = (q) => ({ ...(q.topic ? { categories: [q.topic] } : {}), ...(q.from ? { year_from: +q.from } : {}), ...(q.to ? { year_to: +q.to } : {}) });
-const question = (q) => (q.like !== undefined ? { like: q.like } : { text: q.text });
+const question = (q) => (q.like !== undefined ? { like: q.number } : { text: q.text });
 const topicName = (code) => info?.categories.find((c) => c.code === code)?.name ?? code;
 
 function describe(q) {
@@ -117,8 +124,10 @@ function go(q) {
 function fromAddress() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (!p.has("q") && !p.has("like")) return null;
-  const q = { topic: p.get("topic") ?? "", from: p.get("from") ?? "", to: p.get("to") ?? "" };
-  if (p.has("like")) q.like = Number(p.get("like")); else q.text = p.get("q");
+  const known = (id, v) => ([...$(id).options].some((o) => o.value === v) ? v : "");  // ignore what the menus do not have
+  const q = { topic: known("topic", p.get("topic")), from: known("from", p.get("from")), to: known("to", p.get("to")) };
+  if (p.has("like")) q.like = p.get("like"); else q.text = p.get("q").slice(0, 300);
+  if (!q.like && !q.text?.trim()) return null;
   if (history.state?.title) q.title = history.state.title;
   return q;
 }
@@ -136,9 +145,10 @@ async function run(q) {
   title.focus({ preventScroll: true });
   $("found").scrollIntoView({ block: "start" });
   try {
-    if (q.like !== undefined && !q.title) {
-      const p = await api("paper/" + q.like, null, mineNow.signal);
-      q.title = p.title; title.textContent = describe(q);
+    if (q.like !== undefined) {  // links hold the arXiv id: our own numbers change with the collection
+      const p = await api("find/" + encodeURI(q.like), null, mineNow.signal);
+      q.number = p.id; q.title = p.title;
+      if (running === mineNow) title.textContent = describe(q);
     }
     const r = await api("search", { ...question(q), ...filters(q) }, mineNow.signal);
     if (running !== mineNow) return;
@@ -159,7 +169,7 @@ function show(q, r) {
     const narrowed = q.topic || q.from || q.to;
     $("results").replaceChildren(el("li", { class: "problem" },
       el("p", {}, narrowed ? "No paper here passes this filter." : "None of these words appear in the papers here. Try other words, or one of the examples."),
-      narrowed && el("button", { type: "button", class: "secondary", onclick() { $("topic").value = $("from").value = $("to").value = ""; go(question(q).text ? { text: q.text } : { like: q.like, title: q.title }); } }, "Search without the filter")));
+      narrowed && el("button", { type: "button", class: "secondary", onclick() { $("topic").value = $("from").value = $("to").value = ""; go(q.like === undefined ? { text: q.text } : { like: q.like, title: q.title }); } }, "Search without the filter")));
     return;
   }
   const best = Math.max(...r.results.map((p) => p.similarity));
@@ -308,12 +318,12 @@ async function drawMap() {
   };
   canvas.addEventListener("pointermove", (e) => e.pointerType === "mouse" && point(nearest(e)));
   canvas.addEventListener("pointerleave", () => point(-1));
-  canvas.addEventListener("click", async (e) => {
+  canvas.addEventListener("click", (e) => {
     const i = nearest(e);
     if (i < 0) return;
     point(i);
     const [arxiv, , , , title] = data.papers[i];
-    try { go({ like: (await api("find/" + arxiv)).id, title }); } catch { go({ text: title.slice(0, 300) }); }
+    go({ like: arxiv, title });
   });
   $("map-key").replaceChildren(...data.groups.map((g, i) => { const dot = el("i"); dot.style.background = `var(--g${i})`; return el("span", {}, dot, g); }));
   new ResizeObserver(paint).observe(canvas);
