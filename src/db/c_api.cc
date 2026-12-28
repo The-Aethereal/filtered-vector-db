@@ -10,8 +10,8 @@
 
 struct vecdb_handle {
   std::unique_ptr<vecdb::VecDB> db;
-  vecdb::Schema schema;
-  uint32_t dim = 0;
+  const vecdb::Schema& schema() const { return db->settings().schema; }
+  uint32_t dim() const { return db->settings().dim; }
 };
 
 namespace {
@@ -22,7 +22,35 @@ void SetError(const std::string& m) { g_error = m; }
 void SetError(const vecdb::Status& s) { g_error = s.ToString(); }
 
 vecdb::Result<vecdb::FilterExpr> ParseFilterText(const vecdb_handle& h, const char* text) {
-  return vecdb::ParseFilter(text == nullptr ? "" : text, h.schema);  // empty text = no filter
+  return vecdb::ParseFilter(text == nullptr ? "" : text, h.schema());  // empty text = no filter
+}
+
+bool ToSync(int sync, vecdb::SyncPolicy* out) {
+  switch (sync) {
+    case VECDB_SYNC_EVERY_RECORD:
+      *out = vecdb::SyncPolicy::EveryRecord;
+      return true;
+    case VECDB_SYNC_EVERY_N:
+      *out = vecdb::SyncPolicy::EveryN;
+      return true;
+    case VECDB_SYNC_NONE:
+      *out = vecdb::SyncPolicy::None;
+      return true;
+    default:
+      return false;
+  }
+}
+
+vecdb_handle* OpenHandle(const vecdb::Options& o) {
+  auto r = vecdb::VecDB::Open(o);
+  if (vecdb::is_error(r)) {
+    SetError(std::get<vecdb::Status>(r));
+    return nullptr;
+  }
+  auto h = std::make_unique<vecdb_handle>();
+  h->db = std::get<std::unique_ptr<vecdb::VecDB>>(std::move(r));
+  g_error.clear();
+  return h.release();
 }
 
 }  // namespace
@@ -60,35 +88,51 @@ vecdb_handle* vecdb_open(const char* dir, uint32_t dim, uint32_t n_attrs,
         SetError("vecdb_open: bad metric");
         return nullptr;
     }
-    switch (sync) {
-      case VECDB_SYNC_EVERY_RECORD:
-        o.sync = vecdb::SyncPolicy::EveryRecord;
-        break;
-      case VECDB_SYNC_EVERY_N:
-        o.sync = vecdb::SyncPolicy::EveryN;
-        break;
-      case VECDB_SYNC_NONE:
-        o.sync = vecdb::SyncPolicy::None;
-        break;
-      default:
-        SetError("vecdb_open: bad sync policy");
-        return nullptr;
-    }
-    auto r = vecdb::VecDB::Open(o);
-    if (vecdb::is_error(r)) {
-      SetError(std::get<vecdb::Status>(r));
+    if (!ToSync(sync, &o.sync)) {
+      SetError("vecdb_open: bad sync policy");
       return nullptr;
     }
-    auto* h = new vecdb_handle;
-    h->db = std::get<std::unique_ptr<vecdb::VecDB>>(std::move(r));
-    h->schema = o.schema;
-    h->dim = dim;
-    g_error.clear();
-    return h;
+    return OpenHandle(o);
   } catch (const std::exception& e) {
     SetError(std::string("vecdb_open: ") + e.what());
     return nullptr;
   }
+}
+
+vecdb_handle* vecdb_open_existing(const char* dir, int sync) {
+  try {
+    vecdb::Options o;
+    if (dir == nullptr || !ToSync(sync, &o.sync)) {
+      SetError("vecdb_open_existing: invalid argument");
+      return nullptr;
+    }
+    o.dir = dir;
+    return OpenHandle(o);
+  } catch (const std::exception& e) {
+    SetError(std::string("vecdb_open_existing: ") + e.what());
+    return nullptr;
+  }
+}
+
+int vecdb_get_settings(vecdb_handle* h, vecdb_settings* out) {
+  if (h == nullptr || out == nullptr) {
+    SetError("vecdb_get_settings: invalid argument");
+    return 1;
+  }
+  const vecdb::Settings& s = h->db->settings();
+  out->dim = s.dim;
+  out->metric = static_cast<int>(s.metric);  // same numbers as VECDB_METRIC_*
+  out->n_attrs = static_cast<uint32_t>(s.schema.attrs.size());
+  out->m = s.hnsw.M;
+  out->m0 = s.hnsw.M0;
+  out->ef_construction = s.hnsw.ef_construction;
+  out->normalized = s.normalized ? 1 : 0;
+  return 0;
+}
+
+const char* vecdb_attr_name(vecdb_handle* h, uint32_t i) {
+  if (h == nullptr || i >= h->schema().attrs.size()) return nullptr;
+  return h->schema().attrs[i].c_str();
 }
 
 int vecdb_insert(vecdb_handle* h, uint64_t id, const float* vec, uint32_t n_attrs,
@@ -102,7 +146,7 @@ int vecdb_insert(vecdb_handle* h, uint64_t id, const float* vec, uint32_t n_attr
     std::vector<vecdb::AttrValue> attrs;
     attrs.reserve(n_attrs);
     for (uint32_t i = 0; i < n_attrs; ++i) attrs.push_back({attr_ids[i], values[i]});
-    const vecdb::Status s = h->db->Insert(id, std::span<const float>(vec, h->dim), attrs);
+    const vecdb::Status s = h->db->Insert(id, std::span<const float>(vec, h->dim()), attrs);
     if (!s.ok()) {
       SetError(s);
       return 1;
@@ -153,7 +197,7 @@ int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter
     static constexpr vecdb::Strategy kMap[] = {
         vecdb::Strategy::Pre, vecdb::Strategy::Post, vecdb::Strategy::TraverseStrict,
         vecdb::Strategy::TraversePermissive, vecdb::Strategy::Auto};
-    auto r = h->db->Search(std::span<const float>(q, h->dim), k, std::get<vecdb::FilterExpr>(f),
+    auto r = h->db->Search(std::span<const float>(q, h->dim()), k, std::get<vecdb::FilterExpr>(f),
                            kMap[strategy]);
     if (vecdb::is_error(r)) {
       SetError(std::get<vecdb::Status>(r));

@@ -33,7 +33,12 @@ sections        raw bytes, back to back, ascending id, no padding; first offset 
 | 200 | metadata schema: u32 attr count, then per attr u32 len + name bytes |
 | 201 | columns: per attr u64 len + len x u32 |
 | 202 | inverted: per attr u32 value_count, then per value (ascending) u32 value, u32 nbytes, Roaring portable bytes |
-| 300-399 | reserved for db/ (id map, tombstones) |
+| 300 | db meta: dim u32, metric u32, n_attrs u32, last_lsn u64, n_nodes u64 |
+| 301 | id map: n_nodes x u64, NodeId -> VecId, live or deleted |
+| 302 | live NodeIds, Roaring portable bytes |
+
+Sections 100, 200 and 300 also give `Open` the settings of a database that has no `vecdb.meta`
+([settings_format.md](settings_format.md)).
 
 Output is deterministic: arrays are written as they are in memory, unused slots are zero, maps are
 iterated in key order, there are no timestamps.

@@ -32,6 +32,23 @@ enum {
 vecdb_handle* vecdb_open(const char* dir, uint32_t dim, uint32_t n_attrs,
                          const char* const* attr_names, int metric, int sync);
 
+// Opens an existing database from its directory alone: dimension, metric, attribute names and index
+// settings are the ones it was created with. NULL if there is no database in dir.
+vecdb_handle* vecdb_open_existing(const char* dir, int sync);
+
+// Settings of an open database. `normalized` is 1 only for a cosine database made by the 1.0.x
+// command line tool, whose distances are -cos instead of 1 - cos.
+typedef struct vecdb_settings {
+  uint32_t dim;
+  int metric;
+  uint32_t n_attrs;
+  uint32_t m, m0, ef_construction;
+  int normalized;
+} vecdb_settings;
+int vecdb_get_settings(vecdb_handle* h, vecdb_settings* out);  // 0 on success
+// Name of attribute i, valid until the handle is closed; NULL if i is out of range.
+const char* vecdb_attr_name(vecdb_handle* h, uint32_t i);
+
 // Return 0 on success, nonzero on error.
 int vecdb_insert(vecdb_handle* h, uint64_t id, const float* vec, uint32_t n_attrs,
                  const uint16_t* attr_ids, const uint32_t* values);

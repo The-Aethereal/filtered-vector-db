@@ -18,5 +18,6 @@ Short records of decisions that are costly to change. Each has Decision, Why, Co
 | 0012 | Metrics: cosine stores raw vectors and uses a cosine kernel | accepted (A to confirm) |
 | 0013 | WAL header v2 records the metric | accepted (implemented) |
 | 0014 | WAL header v3 records the attribute names | accepted (implemented) |
+| 0015 | The engine stores its settings in vecdb.meta | accepted (implemented) |
 
 To add one: copy the newest file, take the next number, add a row here.

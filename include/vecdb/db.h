@@ -18,6 +18,23 @@
 
 namespace vecdb {
 
+// What a database is created with. The engine stores it in the directory (vecdb.meta) and every
+// later Open uses the stored values.
+struct Settings {
+  uint32_t dim = 0;
+  Metric metric = Metric::L2;
+  HnswParams hnsw;
+  Schema schema;
+  // True only for a cosine database made by the 1.0.x command line tool. It holds normalised
+  // vectors under the inner-product metric, so Insert and Search normalise their input and
+  // distances are -cos, exactly as that tool reported them. Every other cosine database returns
+  // 1 - cos.
+  bool normalized = false;
+};
+
+// Opening an existing database: dim = 0 takes every setting from the directory. With dim given,
+// dim, metric and schema must match the stored ones (InvalidArgument otherwise). hnsw is only used
+// to create a database: an existing one keeps its stored values (see VecDB::settings()).
 struct Options {
   std::string dir;
   uint32_t dim = 0;
@@ -39,6 +56,10 @@ struct DbStats {
 class VecDB {
  public:
   static Result<std::unique_ptr<VecDB>> Open(const Options&);  // recovers
+  // Settings of the database in `dir` without opening it (no lock, no recovery). NotFound if there
+  // is none; InvalidArgument if 1.0.1 or older wrote it and never made a checkpoint.
+  static Result<Settings> ReadSettings(const std::string& dir, Env* env = nullptr);
+  const Settings& settings() const;  // constant while the database is open
   Status Insert(VecId, std::span<const float>,
                 std::span<const AttrValue>);  // AlreadyExists if live
   Status Remove(VecId);                       // NotFound if unknown or deleted

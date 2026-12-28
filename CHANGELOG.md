@@ -12,7 +12,23 @@ the full history.
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **A database made by one tool opens in every other.** The engine stores the dimension, metric, attribute names
+  and index settings in `vecdb.meta`, so a database opens from its directory alone (`Options::dim = 0`,
+  `vecdb_open_existing`, `vecdb.VecDB(path)`, every CLI command). Before, the CLI could not open a Python database
+  and Python returned wrong scores for a CLI cosine database (ADR 0015).
+- **Index settings can no longer change by accident.** Log replay and `Compact()` rebuilt the graph with whatever
+  `M` the caller passed; they now use the stored value.
+- Empty and repeated attribute names are refused when a database is created. Old databases that have them still open.
+- `vecdb --help` and `--version` work, and usage errors point to them. `--dim`, `--M` and `--efc` values above
+  4294967295 are refused instead of wrapping around, and `--attr` can be given in any order.
+
+### Changed
+
+- New cosine databases made by the CLI use the engine's cosine metric, so `vecdb search` prints `1 - cos` for them.
+  CLI cosine databases from 1.0.x keep their results and their `-cos` distances, in every tool.
+- `paper_search` no longer writes `paper_search.cfg`; the engine stores the same settings.
 
 ## [1.0.1] - 2026-12-26
 

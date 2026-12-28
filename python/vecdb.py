@@ -36,6 +36,12 @@ def _find_lib():
 _lib = None
 
 
+class _Settings(ctypes.Structure):
+    _fields_ = [("dim", ctypes.c_uint32), ("metric", ctypes.c_int), ("n_attrs", ctypes.c_uint32),
+                ("m", ctypes.c_uint32), ("m0", ctypes.c_uint32), ("ef_construction", ctypes.c_uint32),
+                ("normalized", ctypes.c_int)]
+
+
 def _load():
     global _lib
     if _lib is not None:
@@ -45,6 +51,12 @@ def _load():
     lib.vecdb_open.restype = c_p
     lib.vecdb_open.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
                                ctypes.POINTER(ctypes.c_char_p), ctypes.c_int, ctypes.c_int]
+    lib.vecdb_open_existing.restype = c_p
+    lib.vecdb_open_existing.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.vecdb_get_settings.restype = ctypes.c_int
+    lib.vecdb_get_settings.argtypes = [c_p, ctypes.POINTER(_Settings)]
+    lib.vecdb_attr_name.restype = ctypes.c_char_p
+    lib.vecdb_attr_name.argtypes = [c_p, ctypes.c_uint32]
     lib.vecdb_insert.restype = ctypes.c_int
     lib.vecdb_insert.argtypes = [c_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint32,
                                  ctypes.c_void_p, ctypes.c_void_p]
@@ -78,6 +90,14 @@ def _uint(value, bits, what):
     return v
 
 
+def _choice(value, names, what):
+    """A name from `names`, or one of their numbers (as in the C API)."""
+    v = names.get(value) if isinstance(value, str) else value
+    if v not in names.values():
+        raise VecDBError("%s must be one of %s, got %r" % (what, ", ".join(names), value))
+    return v
+
+
 def _float_buf(vec, dim):
     """Returns (buffer object kept alive, pointer). Accepts numpy arrays or float sequences."""
     try:  # numpy fast path, only if the caller already uses numpy
@@ -96,16 +116,35 @@ def _float_buf(vec, dim):
 
 
 class VecDB:
-    def __init__(self, path, dim, attrs=(), metric="l2", sync="every_record"):
+    """VecDB(path) opens an existing database with the settings it was created with.
+
+    VecDB(path, dim, attrs, metric) creates one, or opens one that has exactly these settings.
+    After opening, .dim, .attrs, .metric and .settings hold the stored values."""
+
+    _h = None
+
+    def __init__(self, path, dim=None, attrs=(), metric="l2", sync="every_record"):
         lib = _load()
-        self.dim = dim
-        self.attrs = list(attrs)
-        names = (ctypes.c_char_p * max(1, len(self.attrs)))(*[a.encode() for a in self.attrs])
-        m = _METRICS[metric] if isinstance(metric, str) else metric
-        s = _SYNCS[sync] if isinstance(sync, str) else sync
-        self._h = lib.vecdb_open(os.fsencode(path), dim, len(self.attrs), names, m, s)
+        s = _choice(sync, _SYNCS, "sync")
+        if dim is None:
+            if list(attrs) or metric != "l2":
+                raise VecDBError("attrs and metric need dim; to open an existing database, give only its path")
+            self._h = lib.vecdb_open_existing(os.fsencode(path), s)
+        else:
+            attrs = list(attrs)
+            names = (ctypes.c_char_p * max(1, len(attrs)))(*[a.encode() for a in attrs])
+            self._h = lib.vecdb_open(os.fsencode(path), _uint(dim, 32, "dim"), len(attrs), names,
+                                     _choice(metric, _METRICS, "metric"), s)
         if not self._h:
             raise _err("open")
+        st = _Settings()
+        lib.vecdb_get_settings(self._h, ctypes.byref(st))
+        self.dim = st.dim
+        self.attrs = [lib.vecdb_attr_name(self._h, i).decode() for i in range(st.n_attrs)]
+        self.metric = {v: k for k, v in _METRICS.items()}[st.metric]
+        self.settings = {"dim": st.dim, "metric": self.metric, "attrs": list(self.attrs), "M": st.m,
+                         "M0": st.m0, "ef_construction": st.ef_construction,
+                         "normalized": bool(st.normalized)}
 
     def insert(self, id, vec, attrs=None):
         """attrs: dict attr-name-or-index -> uint32 value, in any order."""
@@ -138,7 +177,7 @@ class VecDB:
 
         filter: None, or e.g. "year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"."""
         k = _uint(k, 31, "k")
-        st = _STRATEGIES[strategy] if isinstance(strategy, str) else strategy
+        st = _choice(strategy, _STRATEGIES, "strategy")
         ids = (ctypes.c_uint64 * max(1, k))()
         dists = (ctypes.c_float * max(1, k))()
         keep, ptr = _float_buf(q, self.dim)

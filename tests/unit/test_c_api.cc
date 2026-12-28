@@ -60,6 +60,34 @@ TEST(CApi, InsertSearchFilterReopen) {
   vecdb_close(h);
 }
 
+TEST(CApi, OpenExistingNeedsOnlyTheDirectory) {
+  const std::string dir = TempDir("existing");
+  EXPECT_EQ(vecdb_open_existing(dir.c_str(), VECDB_SYNC_NONE), nullptr);  // nothing there yet
+  EXPECT_STRNE(vecdb_last_error(), "");
+  const char* names[] = {"parity", "size"};
+  vecdb_handle* h = vecdb_open(dir.c_str(), kDim, 2, names, VECDB_METRIC_COSINE, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  vecdb_close(h);
+
+  h = vecdb_open_existing(dir.c_str(), VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  vecdb_settings s;
+  ASSERT_EQ(vecdb_get_settings(h, &s), 0);
+  EXPECT_EQ(s.dim, kDim);
+  EXPECT_EQ(s.metric, VECDB_METRIC_COSINE);
+  EXPECT_EQ(s.n_attrs, 2u);
+  EXPECT_EQ(s.m, 16u);
+  EXPECT_EQ(s.m0, 32u);
+  EXPECT_EQ(s.ef_construction, 200u);
+  EXPECT_EQ(s.normalized, 0);
+  EXPECT_STREQ(vecdb_attr_name(h, 1), "size");
+  EXPECT_EQ(vecdb_attr_name(h, 2), nullptr);
+  EXPECT_NE(vecdb_get_settings(h, nullptr), 0);
+  EXPECT_EQ(vecdb_open_existing(nullptr, 0), nullptr);
+  EXPECT_EQ(vecdb_open_existing(dir.c_str(), 9), nullptr);
+  vecdb_close(h);
+}
+
 TEST(CApi, CompoundFilters) {
   const std::string dir = TempDir("filters");
   const char* names[] = {"parity"};
