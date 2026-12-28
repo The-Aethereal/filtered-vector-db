@@ -68,6 +68,28 @@ class Searcher:
         rows = self._sql("SELECT id FROM papers WHERE arxiv_id=?", (arxiv_id[:40],))
         return rows[0][0] if rows else None
 
+    def _exact(self, text, n, categories=(), year_from=None, year_to=None):
+        """Papers that the text names: its arXiv number, or every word of it in the title or abstract, best first.
+        A search by meaning alone does not know names, acronyms and numbers."""
+        number = re.search(r"(?<![\w.])(\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?(?![\w.])", text)
+        if number:
+            i = self.find(number.group(1))
+            return [i] if i is not None else []
+        words = re.findall(r"\w+", text.lower())
+        if not words or len(words) > 40:
+            return []
+        where, args = "", []
+        if categories:
+            where += " AND p.category IN (%s)" % ",".join("?" * len(categories))
+            args += [self._ids[c] for c in categories]
+        if year_from is not None:
+            where, args = where + " AND p.year >= ?", args + [year_from]
+        if year_to is not None:
+            where, args = where + " AND p.year <= ?", args + [year_to]
+        return [r[0] for r in self._sql(
+            "SELECT p.id FROM words JOIN papers p ON p.id = words.rowid WHERE words MATCH ?" + where +
+            " ORDER BY bm25(words, 4.0, 1.0) LIMIT ?", [" ".join('"%s"' % w for w in words)] + args + [n])]
+
     def _by_words(self, text):
         """Without the model: the average vector of the papers that share the most telling words."""
         words = re.findall(r"\w+", text.lower())[:16]
@@ -114,14 +136,28 @@ class Searcher:
 
     def search(self, k=10, strategy="auto", text=None, like=None, **filters):
         where = self.filter_text(**filters)
+        named = self._exact(text, k, **filters) if text is not None else []
         q, how = self.query_vector(text, like)
+        if q is None and named:  # no model, and no word of an abstract: an arXiv number
+            q = self._unit(self._db.get_vector(named[0]))
         if q is None:
             return {"results": [], "how": how, "filter": where, "stats": None}
         hits, stats = self._db.search_with_stats(q, k + (like is not None), where, strategy)
-        hits = [h for h in hits if h[0] != like][:k]
-        results = self.papers([i for i, _ in hits])
-        for r, (_, distance) in zip(results, hits):
-            r["similarity"] = round(1 - distance, 4)
+        close = {i: 1 - d for i, d in hits if i != like}
+        ids = list(close)[:k]
+        if named:
+            # Two rankings, one list: a paper scores 1 / (60 + its place) in each (reciprocal rank fusion).
+            score = {}
+            for ranking in (named, ids):
+                for place, i in enumerate(ranking):
+                    score[i] = score.get(i, 0) + 1 / (60 + place)
+            ids = sorted(score, key=lambda i: -score[i])[:k]
+        results = self.papers(ids)
+        for r in results:
+            if r["id"] not in close:  # found by its words only
+                close[r["id"]] = float(np.dot(self._unit(self._db.get_vector(r["id"])), self._unit(q)))
+            r["similarity"] = round(close[r["id"]], 4)
+            r["exact"] = r["id"] in named
         return {"results": results, "how": how, "filter": where, "stats": self._public(stats)}
 
     def _public(self, stats):

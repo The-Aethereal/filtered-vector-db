@@ -89,7 +89,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((r["stats"]["passing"], r["stats"]["total"]), (want, N))
         self.assertIn(r["stats"]["strategy"], searcher.STRATEGIES)
         self.assertGreater(r["stats"]["distances"], 0)
-        s = [p["similarity"] for p in r["results"]]
+        s = [p["similarity"] for p in r["results"] if not p["exact"]]  # papers with the words come first
         self.assertEqual(s, sorted(s, reverse=True))
 
     def test_similar_papers_match_an_exact_scan_and_leave_out_the_paper(self):
@@ -109,6 +109,19 @@ class Tests(unittest.TestCase):
         self.assertEqual((status, r["results"]), (200, []))
         for odd in ('" OR 1=1 --', "NEAR(a b)", "a* AND (", "ünïcödé 日本語", "\x00\x01", "'", "🙂"):
             self.assertIn(self.post("/api/search", {"text": odd})[0], (200, 400), odd)
+
+    def test_exact_words_and_numbers_are_found(self):
+        p = self.rows[20][0]
+        first = lambda **body: self.post("/api/search", body)[1]["results"][0]  # noqa: E731
+        for text in (p["arxiv_id"], "arXiv:%sv2" % p["arxiv_id"], "https://arxiv.org/abs/" + p["arxiv_id"]):
+            self.assertEqual((first(text=text)["id"], first(text=text)["exact"]), (20, True))
+        title = build.plain(p["title"])
+        self.assertIn(20, [r["id"] for r in self.post("/api/search", {"text": title[:300]})[1]["results"][:3]])
+        _, r = self.post("/api/search", {"text": title[:300], "year_from": p["year"] + 1})
+        self.assertTrue(all(x["year"] > p["year"] for x in r["results"]))  # filters hold for words too
+        code = next(q["primary"] for q, _ in self.rows if q["primary"] != p["primary"])
+        _, r = self.post("/api/search", {"text": title[:300], "categories": [code]})
+        self.assertTrue(all(x["category"] == code for x in r["results"]))
 
     def test_compare_runs_every_way(self):
         _, r = self.post("/api/compare", {"text": "learning"})

@@ -38,6 +38,7 @@ the full history.
   arguments of `VecDB`), `vecdb_insert_batch` / `insert_many`, `vecdb_compact` / `compact`.
 - **Automatic checkpoints**, on by default: after 10,000 writes and a quarter of the vector count, so the log and the next
   open stay short. `Options::checkpoint_every = 0` turns them off. Automatic compaction (`compact_at`) is off by default.
+- The site finds exact titles, names and arXiv numbers, not only similar meaning.
 - **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare
   the four strategies on the same question, reading list and daily set in the browser. Read-only.
 - `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`.
