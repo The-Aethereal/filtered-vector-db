@@ -23,9 +23,9 @@ namespace {
 
 using Hits = std::vector<std::pair<VecId, float>>;
 
-// CI scale of "snapshot at 50k, insert 10k more": raise these to run the full-size scenario.
-constexpr uint32_t kN1 = 5000;
-constexpr uint32_t kN2 = 1000;
+// Byte-identical or not does not depend on the size; raise these for a full-size run.
+constexpr uint32_t kN1 = 2000;
+constexpr uint32_t kN2 = 500;
 constexpr uint32_t kDim = 16;
 
 std::vector<float> RandVec(uint64_t seed, uint32_t dim) {

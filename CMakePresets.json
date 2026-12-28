@@ -3,11 +3,11 @@
   "configurePresets": [
     { "name": "base", "hidden": true, "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}" },
-    { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "VECDB_BUILD_BENCH": "OFF" } },
+    { "name": "debug",   "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_FLAGS_DEBUG": "-g -Og", "VECDB_BUILD_BENCH": "OFF" } },
     { "name": "release", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_CXX_FLAGS_RELWITHDEBINFO": "-O3 -g -fno-omit-frame-pointer -DNDEBUG" } },
-    { "name": "asan",    "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "VECDB_SANITIZE": "address", "VECDB_BUILD_BENCH": "OFF" } },
-    { "name": "tsan",    "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "VECDB_SANITIZE": "thread", "VECDB_BUILD_BENCH": "OFF" } }
+    { "name": "asan",    "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_FLAGS_DEBUG": "-g -Og", "VECDB_SANITIZE": "address", "VECDB_BUILD_BENCH": "OFF" } },
+    { "name": "tsan",    "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_CXX_FLAGS_DEBUG": "-g -Og", "VECDB_SANITIZE": "thread", "VECDB_BUILD_BENCH": "OFF" } }
   ],
   "buildPresets": [
     { "name": "debug",   "configurePreset": "debug" },

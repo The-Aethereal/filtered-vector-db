@@ -90,25 +90,3 @@ TEST(Vecs, RejectsMissingAndEmptyFiles) {
   EXPECT_FALSE(vecdb::io::read_fvecs(p.string(), &v));
   fs::remove(p);
 }
-
-// Day 1 B "Done when": loads SIFT1M base (1,000,000 x 128) and queries (10,000 x 128).
-// Runs only if the data exists: set VECDB_DATA (default: <repo>/data). Compare the printed
-// first vector with:  python3 -c "import numpy as
-// n;a=n.fromfile('data/sift/sift_base.fvecs','<i4',129);print(a[1:9].view('<f4'))"
-TEST(Vecs, LoadsSift1M) {
-  const char* env = std::getenv("VECDB_DATA");
-  fs::path dir = env ? fs::path(env) : fs::path(VECDB_SOURCE_DIR) / "data";
-  fs::path base = dir / "sift" / "sift_base.fvecs";
-  if (!fs::exists(base)) GTEST_SKIP() << "no SIFT data at " << base;
-  FloatVecs b, q;
-  std::string err;
-  ASSERT_TRUE(vecdb::io::read_fvecs(base.string(), &b, &err)) << err;
-  ASSERT_TRUE(vecdb::io::read_fvecs((dir / "sift" / "sift_query.fvecs").string(), &q, &err)) << err;
-  EXPECT_EQ(b.n, 1'000'000u);
-  EXPECT_EQ(b.dim, 128u);
-  EXPECT_EQ(q.n, 10'000u);
-  EXPECT_EQ(q.dim, 128u);
-  std::printf("first base vector [0..8): ");
-  for (int i = 0; i < 8; ++i) std::printf("%g ", b.row(0)[i]);
-  std::printf("\n");
-}

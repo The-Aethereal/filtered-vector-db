@@ -2,6 +2,15 @@
 
 Status: **in progress**. Resume from this file and `git log v1.1`. Prompt findings are numbered F1 to F13.
 
+## Left to do
+
+1. A ten-minute load test and a Docker build with the final code.
+2. CHANGELOG 1.1.0, "ready to release" here, and the pull request `v1.1` -> `main`, left open.
+
+Outside the repository, on the same machine: `~/work/v11/` holds `verify.sh <commit> <label> <gcc|clang> <preset>`, `gt.sh`, `cov.sh`, the
+v1.0.1 reference build (`base`), its measurements (`tmp`) and `reviews_evidence.md`. The 100,000 papers are in `~/work/arxiv/d100k`, the built site
+data in `web/var/full` (not in git). Pushing needs `. ~/work/v11/env.sh` first.
+
 ## How work moves through the code
 
 **Insert.** `VecDB::Insert` (`src/db/db.cc`): `writer_mutex` → validate → `WalWriter::Append` and fsync

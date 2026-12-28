@@ -106,26 +106,7 @@ void CheckSearches(VecDB& db, const std::vector<bool>& alive, uint32_t nq, bool 
   }
 }
 
-TEST_F(DeletesTest, ThirtyPercentNeverReturnedAndRecall) {
-  auto db = OpenOk();
-  ASSERT_TRUE(db);
-  Fill(*db);
-  std::vector<bool> alive(kN, true);
-  for (uint32_t i = 0; i < kN; ++i)
-    if (Doomed(i)) {
-      ASSERT_TRUE(db->Remove(i).ok());
-      alive[i] = false;
-    }
-  const DbStats st = db->stats();
-  EXPECT_EQ(st.nodes, kN);
-  EXPECT_EQ(st.live + st.tombstones, st.nodes);
-  EXPECT_GT(st.tombstone_ratio, 0.2);
-  EXPECT_LT(st.tombstone_ratio, 0.4);
-  CheckSearches(*db, alive, 60, false);
-  CheckSearches(*db, alive, 60, true);
-}
-
-TEST_F(DeletesTest, DeleteCheckpointRecoverKeepsDeletions) {
+TEST_F(DeletesTest, DeletedNeverReturnedAndRecallHoldsAlsoAfterReopen) {
   std::vector<bool> alive(kN, true);
   {
     auto db = OpenOk();
@@ -136,6 +117,13 @@ TEST_F(DeletesTest, DeleteCheckpointRecoverKeepsDeletions) {
         ASSERT_TRUE(db->Remove(i).ok());
         alive[i] = false;
       }
+    const DbStats st = db->stats();
+    EXPECT_EQ(st.nodes, kN);
+    EXPECT_EQ(st.live + st.tombstones, st.nodes);
+    EXPECT_GT(st.tombstone_ratio, 0.2);
+    EXPECT_LT(st.tombstone_ratio, 0.4);
+    CheckSearches(*db, alive, 60, false);
+    CheckSearches(*db, alive, 60, true);
     ASSERT_TRUE(db->Checkpoint().ok());
     // More deletes after the snapshot are recovered from the WAL.
     for (uint32_t i = 0; i < kN; i += 50)

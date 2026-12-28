@@ -13,6 +13,9 @@ It builds the engine, installs Python packages into `web/var/venv`, indexes the 
 downloads a 23 MB language model. No login. With `--no-model`, or if the download fails, free text is matched by words;
 "More like this" works either way.
 
+In WSL, if the browser on Windows cannot open the page on a port you chose, Windows may have reserved that port
+(`netsh interface ipv4 show excludedportrange protocol=tcp` lists them): choose another with `--port`.
+
 With Docker only:
 
 ```bash

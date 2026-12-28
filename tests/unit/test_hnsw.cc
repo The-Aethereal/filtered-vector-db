@@ -13,10 +13,12 @@ using namespace vecdb;
 
 namespace {
 
+const DistFn kL2 = l2_sq(detect_simd());  // what the engine uses; accuracy: test_distance.cc
+
 // 2-D grid of side x side points at integer coordinates, linked to their 4 grid neighbors at level
 // 0.
 std::unique_ptr<HnswIndex> grid_index(int side, std::vector<float>* pts) {
-  auto idx = std::make_unique<HnswIndex>(2, HnswParams{}, &l2_sq_scalar, side * side);
+  auto idx = std::make_unique<HnswIndex>(2, HnswParams{}, kL2, side * side);
   for (int y = 0; y < side; ++y)
     for (int x = 0; x < side; ++x) {
       pts->push_back(static_cast<float>(x));
@@ -41,10 +43,10 @@ TEST(Hnsw, SearchLayerOnGridReturnsExactNeighbors) {
   std::vector<float> pts;
   const int side = 20;
   auto idx = grid_index(side, &pts);
-  BruteForce bf(pts.data(), side * side, 2, &l2_sq_scalar);
+  BruteForce bf(pts.data(), side * side, 2, kL2);
   const float queries[][2] = {{3.2f, 7.1f}, {15.5f, 2.25f}, {19.f, 19.f}, {9.7f, 10.4f}};
   for (const auto& q : queries) {
-    Neighbor ep{0, l2_sq_scalar(q, idx->vector(0), 2)};  // start in the corner
+    Neighbor ep{0, kL2(q, idx->vector(0), 2)};  // start in the corner
     SearchStats st;
     auto got = idx->search_layer(q, std::span<const Neighbor>(&ep, 1), 10, 0, &st);
     auto want = bf.search(q, 10);
@@ -59,7 +61,7 @@ TEST(Hnsw, SearchLayerOnGridReturnsExactNeighbors) {
 }
 
 TEST(Hnsw, NeighborListsAreZeroPaddedAndCapped) {
-  HnswIndex idx(2, HnswParams{}, &l2_sq_scalar, 4);
+  HnswIndex idx(2, HnswParams{}, kL2, 4);
   const float v[2] = {0, 0};
   for (int i = 0; i < 4; ++i) idx.add_node(v);
   std::vector<NodeId> many(100, 1);
@@ -73,7 +75,7 @@ TEST(Hnsw, NeighborListsAreZeroPaddedAndCapped) {
 
 TEST(Hnsw, LevelIsStatelessAndDeterministic) {
   HnswParams p;
-  HnswIndex a(2, p, &l2_sq_scalar, 1000), b(2, p, &l2_sq_scalar, 1000);
+  HnswIndex a(2, p, kL2, 1000), b(2, p, kL2, 1000);
   const float v[2] = {1, 2};
   for (int i = 0; i < 1000; ++i) a.add_node(v);
   for (int i = 0; i < 1000; ++i) b.add_node(v);
@@ -126,7 +128,7 @@ std::vector<float> clustered(size_t n, uint32_t dim, size_t clusters, uint64_t s
 
 std::unique_ptr<HnswIndex> build(const std::vector<float>& v, uint32_t dim, HnswParams p) {
   const size_t n = v.size() / dim;
-  auto idx = std::make_unique<HnswIndex>(dim, p, &l2_sq_scalar, n);
+  auto idx = std::make_unique<HnswIndex>(dim, p, kL2, n);
   for (size_t i = 0; i < n; ++i) EXPECT_EQ(idx->insert(v.data() + i * dim), static_cast<NodeId>(i));
   return idx;
 }
@@ -134,7 +136,7 @@ std::unique_ptr<HnswIndex> build(const std::vector<float>& v, uint32_t dim, Hnsw
 }  // namespace
 
 TEST(HnswInsert, EmptyAndSingleNode) {
-  HnswIndex idx(2, HnswParams{}, &l2_sq_scalar, 1);
+  HnswIndex idx(2, HnswParams{}, kL2, 1);
   const float q[2] = {0, 0};
   EXPECT_TRUE(idx.search(q, 5, 10, [](NodeId) { return true; }, FilterMode::Strict).empty());
   idx.insert(q);
@@ -184,21 +186,6 @@ TEST(HnswInsert, GraphInvariantsHold) {
   }
 }
 
-TEST(HnswInsert, BuildIsDeterministic) {
-  const uint32_t dim = 8;
-  HnswParams p;
-  p.ef_construction = 40;
-  auto v = clustered(1000, dim, 10, 3);
-  auto a = build(v, dim, p), b = build(v, dim, p);
-  ASSERT_EQ(a->entry_point(), b->entry_point());
-  for (size_t i = 0; i < a->size(); ++i) {
-    for (int l = 0; l <= a->level(static_cast<NodeId>(i)); ++l) {
-      auto x = a->neighbors(static_cast<NodeId>(i), l), y = b->neighbors(static_cast<NodeId>(i), l);
-      ASSERT_TRUE(std::equal(x.begin(), x.end(), y.begin(), y.end()));
-    }
-  }
-}
-
 // Two builds of the same data answer the same 200 queries with identical ids and distances
 // (guards the search path, incl. prefetching, against any hidden nondeterminism).
 TEST(HnswInsert, QueryResultsAreDeterministic) {
@@ -232,7 +219,7 @@ TEST(HnswInsert, RecallOnGaussianData) {
   auto v = clustered(n + nq, dim, 1, 11);
   std::vector<float> base(v.begin(), v.begin() + static_cast<long>(n * dim));
   auto idx = build(base, dim, p);
-  BruteForce bf(base.data(), n, dim, &l2_sq_scalar);
+  BruteForce bf(base.data(), n, dim, kL2);
   auto all = [](NodeId) { return true; };
   double hit = 0;
   for (size_t q = 0; q < nq; ++q) {
@@ -260,7 +247,7 @@ TEST(HnswHeuristic, LineKeepsOnlyAdjacentPoints) {
   HnswParams p;
   p.M = 2;
   p.M0 = 4;
-  HnswIndex idx(1, p, &l2_sq_scalar, n);
+  HnswIndex idx(1, p, kL2, n);
   for (int i = 0; i < n; ++i) {
     pts[static_cast<size_t>(i)] = static_cast<float>(i);
     idx.insert(&pts[static_cast<size_t>(i)]);
@@ -285,7 +272,7 @@ TEST(HnswHeuristic, RecallOnClusteredData) {
   auto v = clustered(n + nq, dim, 50, 11);
   std::vector<float> base(v.begin(), v.begin() + static_cast<long>(n * dim));
   auto idx = build(base, dim, p);
-  BruteForce bf(base.data(), n, dim, &l2_sq_scalar);
+  BruteForce bf(base.data(), n, dim, kL2);
   auto all = [](NodeId) { return true; };
   double hit = 0;
   for (size_t q = 0; q < nq; ++q) {

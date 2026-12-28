@@ -115,7 +115,9 @@ TEST_F(DbTest, Basics) {
 }
 
 TEST_F(DbTest, Gate1ReopenGivesIdenticalResults) {
-  constexpr uint32_t kN = 20000, kDim = 16, kQ = 1000;
+  // Replay either rebuilds the same graph or it does not: size adds time, not strength. The
+  // 100,000-vector version is tools/gate1.cc.
+  constexpr uint32_t kN = 4000, kDim = 16, kQ = 200;
   const FilterExpr filter = Eq{0, 3};
   std::vector<Hits> before, before_f;
   {
