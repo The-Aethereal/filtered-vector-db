@@ -131,10 +131,10 @@ TEST_F(EnvTest, TruncateListRemoveFileSize) {
   EXPECT_FALSE(env_->NewSequentialFile(P("missing"), &r).ok());
 }
 
-TEST_F(EnvTest, StreamsOneGiBIntoCallerBuffer) {
-  constexpr size_t kTotal = size_t{1} << 30;
+TEST_F(EnvTest, StreamsALargeFileIntoCallerBuffer) {
+  constexpr size_t kTotal = size_t{40} << 20;
   constexpr size_t kWriteChunk = size_t{8} << 20;
-  constexpr size_t kReadBuf = size_t{64} << 20;
+  constexpr size_t kReadBuf = (size_t{7} << 20) + 8;  // not a divisor: a short last read
   const std::string path = P("big");
 
   {

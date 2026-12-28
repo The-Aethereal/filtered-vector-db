@@ -2,6 +2,28 @@
 
 Status: **in progress**. Resume from this file and `git log v1.1`. Prompt findings are numbered F1 to F13.
 
+## Resume here (paused 28 December 2026)
+
+Stages 1 to 6 are merged into `v1.1` (pull requests 1 to 14). Pull requests 15 (README, interview guide) and 16 (site files) were waiting
+for CI: merge them when green. Branch `test/purge` (this one) is stacked on 16 and has no pull request yet.
+
+1. **Stage 7.** The purge lost 3 covered lines: `src/query/strategies.cc` 79 to 81, the local probe inside an `auto` search. Add a
+   `FilterStrategies` test: `auto` with about 20 % passing and a small `ef`, check the result and that it matches a planner decision. Then
+   `python3 scripts/coverage.py` must show at least 96.31 %.
+2. `python3 scripts/mutation_check.py`: 23 mutants, each must be caught (5 of 5 so far). Fix the tests for any that survives.
+3. Run the suite 20 times, half of them with other load; fill in the TO DO lines of `docs/TEST_PURGE.md`.
+4. `check.sh debug` and `asan`, a Clang build, `tsan` (here only with `setarch x86_64 -R`), then the pull request for `test/purge`.
+5. **Site, not checked yet:** `./run_site.sh` from a fresh clone; the light theme; the new section "What annoys people" in a browser; one
+   more ten-minute load test with the final code; rebuild the Docker image.
+6. The "about 9 %" before-value for names in pull request 12 used slightly different questions than the 71 % after it: measure it again with
+   the same questions (search without `_exact`) and correct the pull request.
+7. CHANGELOG: date and heading for 1.1.0. Then "ready to release" at the top of this file with the known problems, and the pull request
+   `v1.1` -> `main`, left open. Then the final report.
+
+Outside the repository, on the same machine: `~/work/v11/` holds `verify.sh <commit> <label> <gcc|clang> <preset>`, `gt.sh`, `cov.sh`, the
+v1.0.1 reference build (`base`), its measurements (`tmp`) and `reviews_evidence.md`. The 100,000 papers are in `~/work/arxiv/d100k`, the built site
+data in `web/var/full` (not in git). Pushing needs `. ~/work/v11/env.sh` first.
+
 ## How work moves through the code
 
 **Insert.** `VecDB::Insert` (`src/db/db.cc`): `writer_mutex` → validate → `WalWriter::Append` and fsync

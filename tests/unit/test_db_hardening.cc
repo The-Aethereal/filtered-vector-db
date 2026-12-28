@@ -127,28 +127,17 @@ TEST_F(HardeningTest, CleanCloseIsDurableUnderSyncNone) {
       auto db = OpenOk(Opts(pol, &fenv));
       ASSERT_TRUE(db);
       for (uint32_t i = 0; i < kN; ++i) ASSERT_TRUE(db->Insert(i, RandVec(i), {}).ok());
-      ASSERT_TRUE(db->Close().ok());
+      if (pol == SyncPolicy::EveryN) {
+        ASSERT_TRUE(db->Close().ok());
+      } else {
+        db.reset();  // the destructor closes too
+      }
       ASSERT_TRUE(fenv.DropUnsyncedData().ok());  // power loss after a clean close
     }
     auto db = OpenOk(Opts(pol, posix.get()));
     ASSERT_TRUE(db);
     EXPECT_EQ(Count(*db, 100), size_t{kN});
   }
-}
-
-TEST_F(HardeningTest, DestructorSyncsToo) {
-  constexpr uint32_t kN = 20;
-  auto posix = NewPosixEnv();
-  FaultInjectionEnv fenv(posix.get());
-  {
-    auto db = OpenOk(Opts(SyncPolicy::None, &fenv));
-    ASSERT_TRUE(db);
-    for (uint32_t i = 0; i < kN; ++i) ASSERT_TRUE(db->Insert(i, RandVec(i), {}).ok());
-  }
-  ASSERT_TRUE(fenv.DropUnsyncedData().ok());
-  auto db = OpenOk(Opts(SyncPolicy::None, posix.get()));
-  ASSERT_TRUE(db);
-  EXPECT_EQ(Count(*db, 100), size_t{kN});
 }
 
 TEST_F(HardeningTest, OpenValidatesDimAndSchemaSize) {

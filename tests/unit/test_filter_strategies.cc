@@ -13,6 +13,8 @@ using namespace vecdb;
 
 namespace {
 
+const DistFn kL2 = l2_sq(detect_simd());  // what the engine uses; accuracy: test_distance.cc
+
 constexpr uint32_t kDim = 16;
 constexpr size_t kN = 10000, kQ = 40, kK = 10, kEf = 100;
 const Strategy kAll[] = {Strategy::Pre, Strategy::Post, Strategy::TraverseStrict,
@@ -44,7 +46,7 @@ struct Fixture {
     queries.assign(all.begin() + kN * kDim, all.end());
     HnswParams p;
     p.ef_construction = 100;
-    idx = std::make_unique<HnswIndex>(kDim, p, &l2_sq_scalar, kN);
+    idx = std::make_unique<HnswIndex>(kDim, p, kL2, kN);
     for (size_t i = 0; i < kN; ++i) idx->insert(data.data() + i * kDim);
   }
   const float* q(size_t i) const { return queries.data() + i * kDim; }
@@ -65,7 +67,7 @@ roaring::Roaring random_set(double p, uint64_t seed) {
 }
 
 std::vector<Neighbor> brute(const roaring::Roaring& S, const float* q) {
-  BruteForce bf(fx().data.data(), kN, kDim, &l2_sq_scalar);
+  BruteForce bf(fx().data.data(), kN, kDim, kL2);
   return bf.search(q, kK, [&](NodeId id) { return S.contains(id); });
 }
 

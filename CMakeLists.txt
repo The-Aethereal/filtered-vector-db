@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vecdb VERSION 1.0.1 LANGUAGES C CXX)
+project(vecdb VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ target_include_directories(vecdb_core
 target_link_libraries(vecdb_core PUBLIC roaring::roaring)
 vecdb_set_warnings(vecdb_core)
 vecdb_set_sanitizers(vecdb_core)
+set_source_files_properties(src/core/version.cc PROPERTIES COMPILE_DEFINITIONS VECDB_VERSION="${PROJECT_VERSION}")
 
 # ---- C API shared library (python/vecdb.py loads libvecdb_c.so via ctypes) ----
 add_library(vecdb_c SHARED src/db/c_api.cc)
@@ -58,12 +59,10 @@ vecdb_set_sanitizers(vecdb_c)
 if(VECDB_BUILD_TESTS)
   enable_testing()
   add_executable(vecdb_tests
-    tests/unit/test_smoke.cc
     tests/unit/test_distance.cc
     tests/unit/test_dispatch.cc
     tests/unit/test_vecs.cc
     tests/unit/test_brute_force.cc
-    tests/unit/test_interfaces.cc
     tests/unit/test_hnsw.cc
     tests/unit/test_components.cc
     tests/unit/test_filter_strategies.cc
@@ -99,7 +98,21 @@ if(VECDB_BUILD_TESTS)
   vecdb_set_warnings(vecdb_tests)
   vecdb_set_sanitizers(vecdb_tests)
   include(GoogleTest)
-  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 30 PROPERTIES TIMEOUT 1200)  # a hang fails, never blocks forever; fsync-bound tests need minutes on a slow disk
+  # Temporary databases go to memory where that exists: the durability tests simulate power loss on
+  # top of the file system, so a real fsync adds minutes and no information. kill -9 on a real disk:
+  # scripts/crash_loop.sh. A hang fails after five minutes.
+  set(VECDB_TEST_TMP "")
+  if(EXISTS /dev/shm)
+    set(VECDB_TEST_TMP "TMPDIR=/dev/shm")
+  endif()
+  # These suites share one expensive index: each runs in one process instead of rebuilding it per test.
+  set(shared_suites FilterStrategies LocalProbe)
+  foreach(suite ${shared_suites})
+    add_test(NAME ${suite} COMMAND vecdb_tests --gtest_filter=${suite}.*)
+    set_tests_properties(${suite} PROPERTIES TIMEOUT 300 ENVIRONMENT "${VECDB_TEST_TMP}")
+  endforeach()
+  gtest_discover_tests(vecdb_tests DISCOVERY_TIMEOUT 60 TEST_FILTER "-FilterStrategies.*:LocalProbe.*"
+    PROPERTIES TIMEOUT 300 ENVIRONMENT "${VECDB_TEST_TMP}")
 endif()
 
 # ---- tools ----

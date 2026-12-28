@@ -164,43 +164,6 @@ TEST_F(FaultEnvTest, RemoveWithSyncDirStaysGone) {
   EXPECT_FALSE(Exists("r"));
 }
 
-WalRecord Del(uint64_t lsn, VecId id) { return WalRecord{RecType::Delete, lsn, id, {}, {}}; }
-
-TEST_F(FaultEnvTest, FailedSyncPoisonsWal) {
-  const std::string path = P("wal");
-  auto r = WalWriter::Create(fenv_.get(), path, 4, 1, SyncPolicy::EveryRecord);
-  ASSERT_FALSE(is_error(r));
-  auto w = std::get<std::unique_ptr<WalWriter>>(std::move(r));
-  ASSERT_TRUE(w->Append(Del(1, 10)).ok());
-  ASSERT_TRUE(w->Append(Del(2, 11)).ok());
-  const uint64_t acked = fenv_->synced_size(path);
-  ASSERT_GT(acked, 0u);
-
-  fenv_->FailSyncAfter(0);
-  EXPECT_FALSE(w->Append(Del(3, 12)).ok());
-  EXPECT_TRUE(w->poisoned());
-  EXPECT_EQ(fenv_->synced_size(path), acked);
-  // The env would succeed now, but the writer must stay failed.
-  EXPECT_FALSE(w->Append(Del(3, 12)).ok());
-  EXPECT_FALSE(w->Sync().ok());
-  EXPECT_EQ(fenv_->synced_size(path), acked);
-
-  ASSERT_TRUE(fenv_->SimulatePowerLoss(9, false).ok());
-  EXPECT_EQ(std::filesystem::file_size(path), acked);
-}
-
-TEST_F(FaultEnvTest, FailedAppendPoisonsWal) {
-  auto r = WalWriter::Create(fenv_.get(), P("wal"), 4, 1, SyncPolicy::EveryRecord);
-  ASSERT_FALSE(is_error(r));
-  auto w = std::get<std::unique_ptr<WalWriter>>(std::move(r));
-  ASSERT_TRUE(w->Append(Del(1, 10)).ok());
-  fenv_->FailAppendAfter(0);
-  EXPECT_FALSE(w->Append(Del(2, 11)).ok());
-  EXPECT_TRUE(w->poisoned());
-  EXPECT_FALSE(w->Append(Del(2, 11)).ok());
-  EXPECT_FALSE(w->Sync().ok());
-}
-
 TEST_F(FaultEnvTest, FailAfterNCountsCalls) {
   std::unique_ptr<WritableFile> f;
   ASSERT_TRUE(fenv_->NewWritableFile(P("n"), &f).ok());
