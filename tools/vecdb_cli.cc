@@ -50,8 +50,8 @@ Maintain
 
   vecdb --help | --version
 
-Filters: =, IN [1, 2], BETWEEN 1 AND 5, AND, OR, NOT, parentheses. Attribute values are integers
-from 0 to 4294967295. Exit code: 0 ok, 1 the operation failed, 2 wrong usage.
+Filters: = != < <= > >=, IN [1, 2], BETWEEN 1 AND 5, AND, OR, NOT, parentheses. Attribute values are
+integers from 0 to 4294967295. Exit code: 0 ok, 1 the operation failed, 2 wrong usage.
 )";
 
 [[noreturn]] void Usage(const std::string& m) {

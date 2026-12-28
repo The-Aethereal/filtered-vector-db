@@ -33,6 +33,7 @@ the full history.
 
 ### Added
 
+- Filters understand `!=`, `<`, `<=`, `>` and `>=`. As with `NOT a = 1`, `a != 1` also matches vectors without the attribute.
 - C and Python reach everything the engine does: index and maintenance settings (`vecdb_options`, `vecdb_open_with`; keyword
   arguments of `VecDB`), `vecdb_insert_batch` / `insert_many`, `vecdb_compact` / `compact`.
 - **Automatic checkpoints**, on by default: after 10,000 writes and a quarter of the vector count, so the log and the next
