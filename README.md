@@ -3,6 +3,8 @@
 [![ci](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml/badge.svg)](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue) ![license MIT](https://img.shields.io/badge/license-MIT-green)
 
+**Try it:** `./run_site.sh` starts a [website that finds research papers by meaning](web/README.md) on top of this database.
+
 A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap filters + WAL and
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
 right one per query.
@@ -28,7 +30,7 @@ writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
 
 ## Project status
 
-**Complete: v1.0.1 (26 Dec 2026).** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
+**v1.1 (in review) on top of the released v1.0.1.** All VectorForge requirements (FR1–FR10) are implemented, tested and measured.
 
 | Gate | What it checks | Result |
 |---|---|---|
@@ -45,6 +47,12 @@ SIFT1M, design docs and ADRs.
 Added since: paper search measured on 100,000 arXiv papers ([results](#application-arxiv-paper-search)),
 a recorded terminal demo, the metric recorded in the WAL header, vector counts in `vecdb stats`, and the
 planner's choice in every search output.
+
+**New in v1.1** ([CHANGELOG](CHANGELOG.md), [measurements](results/v1.1/README.md)): a website for the paper search; every tool opens
+every database from its directory alone; searches go on during checkpoints and compactions; batch insert, search effort and
+statistics in C and Python; automatic checkpoints; a planner that no longer loses recall on clustered data; one paper question in 5 ms
+instead of 8.8 s; [15 bugs](docs/BUG_HUNT.md) found by attacking it, and [23 complaints about similar tools](docs/COMPETITOR_REVIEWS.md)
+checked against it.
 
 v1.0.1 fixes bugs found by a review after v1.0: index settings and vectors that could lose data or break
 searches are now refused, and attribute names are checked on reopen ([CHANGELOG](CHANGELOG.md)).
@@ -103,6 +111,8 @@ vecdb search --dir /tmp/db --query-file data/sift/sift_query.fvecs --row 0 --k 1
 vecdb delete --dir /tmp/db --id 42 && vecdb checkpoint --dir /tmp/db
 ```
 
+`vecdb --help` lists every command. A database remembers its settings, so only `create` and a first `load` need them.
+
 Python: `python/vecdb.py` wraps the C API in `include/vecdb/c_api.h` with ctypes and takes the same
 filters ([docs/python.md](docs/python.md)).
 
@@ -122,11 +132,13 @@ src/index/       HnswIndex (heuristic neighbour selection, prefetch), BruteForce
 src/meta/        schema, columns, Roaring bitmaps, filter AST + evaluator + parser
 src/storage/     Env (Posix / Recording / FaultInjection), CRC32C, WAL, snapshots
 src/query/       pre / post / strict / permissive strategies, planner v2 + zero-DC local probe
-src/db/          VecDB: open/recover, insert, remove, search, checkpoint, compact
+src/db/          VecDB: open/recover, insert, remove, search, checkpoint, compact; settings file; C API
+web/             the paper search website: API, page, sample data, Docker image
 ```
 
 - **Write path:** writer mutex → validate → WAL append + fsync (per `SyncPolicy`) → apply under the
-  exclusive state lock → ack. Readers take a shared lock; waiting writers get priority.
+  exclusive state lock → ack. Readers take a shared lock; waiting writers get priority. `InsertBatch` shares one
+  fsync. Checkpoints and compactions hold the writer mutex only, so searches go on (ADR 0016).
 - **Recovery:** newest valid snapshot (fall back to the previous one if corrupt), replay WAL
   segments after it ([reader rule](docs/wal_format.md)), truncate a torn tail, open a new segment.
 - **Planner:** exact |S| from the bitmap, mean graph degree d̄, and a local probe of the query's
@@ -244,6 +256,9 @@ global selectivity.
 
 ## Application: arXiv paper search
 
+**The website** ([web/README.md](web/README.md)) searches 9,762 bundled papers, or 100,000 with the full data set, and shows for each
+question what the planner chose and how all four strategies compare. A question takes about 5 ms on the server.
+
 `paper_search` answers questions over 100,000 arXiv papers (title + abstract, embedded with
 `all-MiniLM-L6-v2`, 384-d, cosine), with filters on category, year, month and archive:
 
@@ -301,6 +316,7 @@ All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d1
 | `tests/` | GoogleTest unit and integration tests |
 | `scripts/` | data download and derivation, ground truth, sweeps, plots, reproduce, hnswlib referee |
 | `python/` | ctypes bindings over the C API |
+| `web/`, `run_site.sh` | the paper search website |
 | `results/` | committed benchmark outputs (`final/2026-12-20`, `day13`, `param_sweep`, `scaling`, `reference`) |
 | [docs/DESIGN.md](docs/DESIGN.md) | design write-up |
 | [docs/FR_TABLE.md](docs/FR_TABLE.md) | VectorForge requirements → code, tests, evidence |
@@ -316,13 +332,14 @@ All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d1
 ADRs in [docs/adr/](docs/adr/README.md): why HNSW (vs IVF), stateless levels, heuristic neighbour
 selection, exact selectivity from Roaring bitmaps, four strategies + budget + pre-filter fallback,
 WAL format v1, poison-on-fsync-failure, snapshot format and retention, AVX2 via target attributes,
-metrics (cosine stored raw), hnswlib only as a referee.
+metrics (cosine stored raw), hnswlib only as a referee, settings stored with the data, maintenance next to searches, batch
+inserts, planner v3.
 
 ## Limitations and next steps
 
-Checkpoints and compaction block searches while they run (0.8 s and 8.4 s on 40,000 64-d vectors).
-Single writer; deletes are tombstones until `Compact()` (which blocks writes for the rebuild); no
-neighbour repair; no quantization; single node. Anti-correlated filters at 10–50 % selectivity are
+Single writer, and writes wait for checkpoints and compactions (searches do not); deletes are tombstones until a compaction; no
+neighbour repair; every vector in memory at full size (no quantization); single node; Linux only. Attributes are
+numbers, one value each, fixed when the database is created, and changing one means inserting the vector again. Anti-correlated filters at 10–50 % selectivity are
 fundamentally scan-bound with a single graph. Next: ACORN-style predicate-aware construction,
 filter-partitioned sub-indexes for anti-correlated workloads, a disk-resident index (DiskANN),
 concurrent writers.

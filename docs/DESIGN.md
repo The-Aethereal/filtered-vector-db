@@ -1,6 +1,6 @@
 # DESIGN
 
-A filtered vector database in C++20: HNSW for approximate nearest-neighbour search, Roaring bitmaps for metadata filters, a write-ahead log plus snapshots for durability. This document explains how it is built and why. It describes the code as of Day 17 (all of it implemented; measured results are in the README, see Section 12). The frozen interfaces are in `docs/ARCHITECTURE.md`, the byte layouts in `docs/wal_format.md` and `docs/snapshot_format.md`.
+A filtered vector database in C++20: HNSW for approximate nearest-neighbour search, Roaring bitmaps for metadata filters, a write-ahead log plus snapshots for durability. This document explains how it is built and why. It describes the code as of v1.1 (all of it implemented; measured results are in the README, see Section 12). The frozen interfaces are in `docs/ARCHITECTURE.md`, the byte layouts in `docs/wal_format.md` and `docs/snapshot_format.md`.
 
 The question the project exists to answer: when a query carries a metadata filter, which of four strategies (pre-filter, post-filter, strict traversal, permissive traversal) is cheapest at a given recall, as a function of filter selectivity and of how the filter correlates with the vector space?
 
@@ -29,7 +29,7 @@ Two boundaries matter most:
 
 `Insert`: validate (dimension, attribute ids sorted and in schema) -> reject `AlreadyExists` if the id is live -> append the WAL record -> `Sync` according to `SyncPolicy` -> apply to metadata and index -> acknowledge. The ack means "logged": recovery can always rebuild what was acknowledged. `Remove` follows the same path; an unknown or already-deleted id returns `NotFound` before anything is logged. A deleted id may be re-inserted and gets a new `NodeId`.
 
-Internally every vector is a dense `NodeId` (u32, the row in every array); the external `VecId` (u64) is mapped by `id_to_node` (live ids only) and `node_to_id` (every node, live or tombstone). Deletes are tombstones: the node leaves the `live` bitmap but stays in the graph, so graph traversal still works through it; queries mask with `live`. Tombstones are reclaimed by `Compact()`, which rebuilds the index and blocks writes for the rebuild.
+Internally every vector is a dense `NodeId` (u32, the row in every array); the external `VecId` (u64) is mapped by `id_to_node` (live ids only) and `node_to_id` (every node, live or tombstone). Deletes are tombstones: the node leaves the `live` bitmap but stays in the graph, so graph traversal still works through it; queries mask with `live`. Tombstones are reclaimed by `Compact()`, which rebuilds the index next to the old one: searches go on, writes wait.
 
 **Poisoning.** Any WAL `Append` or `Sync` error, or a failure applying an already-synced record, poisons the DB: every later call returns that error until reopen. A failed fsync is never retried (after a failed `fsync` the kernel may have dropped the dirty pages and a retry can succeed without the data being on disk, the "fsyncgate" problem). On reopen, recovery either truncates the torn tail or replays the record that did make it.
 
@@ -93,7 +93,7 @@ The heuristic also prunes: the average degree is well under M0 (19.75), which ha
 
 ## 4. Metadata and filters
 
-`MetadataStore` keeps, per attribute, a **column** (`NodeId -> uint32 value`, used for post-filter checks) and an **inverted index** (`value -> Roaring bitmap of NodeIds`). A filter is a small AST (`Eq`, `In`, `Range`, `And`, `Or`, `Not`, shared-pointer nodes, copyable, built once per query). `eval(expr, live)` turns it into a bitmap by bitmap algebra: `Eq` is a lookup, `In` and `Range` are unions of value bitmaps (range attributes are bucketed, so a range is a handful of ORs), `And`/`Or` are bitmap intersections and unions, `Not` is a difference against `live`.
+`MetadataStore` keeps, per attribute, a **column** (`NodeId -> uint32 value`, used for post-filter checks) and an **inverted index** (`value -> Roaring bitmap of NodeIds`). A filter is a small AST (`Eq`, `In`, `Range`, `And`, `Or`, `Not`, shared-pointer nodes, copyable, built once per query). `eval(expr, live)` turns it into a bitmap by bitmap algebra: `Eq` is a lookup, `In` and `Range` are unions of value bitmaps (a range over many distinct values scans the column instead, `eval_range`), `And`/`Or` are bitmap intersections and unions, `Not` is a difference against `live`.
 
 Why Roaring bitmaps:
 
@@ -135,7 +135,7 @@ Pre-filter wins at small `s` (a few hundred to a few thousand vectors, exact and
 
 ## 6. Planner
 
-**Implemented (planner v2, `src/query/planner.{h,cc}`, `local_probe.{h,cc}`).** Inputs: exact selectivity from the bitmap (`|S|`, `n`), the cached mean level-0 degree d̄, `k`, `ef`, and a **local probe**: a check of the query's level-0 neighbourhood against the bitmap that costs zero distance computations (capped at 256 membership checks, skipped when `s >= post_min_s`, because Post self-corrects through its Pre fallback). The probe sees correlation that global `s` cannot: with correlated filters the passing degree stays high far below `s ≈ 1/d̄`, with anti-correlated filters it is near zero. Rules in order, calibrated on the Day 13 SIFT100k sweep: Pre when `|S| <= max(k, ef*d̄)`; Post when `s >= 0.3` (most neighbours pass); Pre when the probe says the passing share near the query is under a quarter of the global `s` (anti-correlated); strict when `s_eff * d̄ >= 4` (`s_eff` is the probed local share); Pre when `|S| <= 6 * ef * d̄` (a scan is about 3.5x cheaper per vector than random graph distance computations); Post when `s >= 0.2`; otherwise permissive with budget `|S|/2`, where a budget hit falls back to Pre. Constants come from measured cost tables, not theory (the knee depends on the graph and the filter correlation).
+**Implemented (planner v3, `src/query/planner.{h,cc}`, `local_probe.{h,cc}`).** Inputs: exact selectivity from the bitmap (`|S|`, `n`), the cached mean level-0 degree d̄, `k`, `ef`, and a **local probe**: a check of the query's level-0 neighbourhood against the bitmap that costs zero distance computations (capped at 256 membership checks, skipped when `s >= post_min_s`, because Post self-corrects through its Pre fallback). The probe sees correlation that global `s` cannot: with correlated filters the passing degree stays high far below `s ≈ 1/d̄`, with anti-correlated filters it is near zero. Rules in order, calibrated on the Day 13 SIFT100k sweep: Pre when `|S| <= max(k, ef*d̄)`; Post when `s >= 0.3` (most neighbours pass); Pre when the probe says the passing share near the query is under a quarter of the global `s` (anti-correlated); strict when `s_eff * d̄ >= 4` and matches are at least twice as dense near the query as overall (`s_eff` is the probed local share; ADR 0018); Pre when `|S| <= 6 * ef * d̄` (a scan is about 3.5x cheaper per vector than random graph distance computations); Post when `s >= 0.15` and it costs less than a scan (checked before the previous rule); otherwise permissive with budget `|S|/2`, where a budget hit falls back to Pre. Constants come from measured cost tables, not theory (the knee depends on the graph and the filter correlation).
 
 History, because it is the interesting part: **planner v1** used global selectivity only and was 3.9x to 10.6x slower than the best fixed strategy on correlated and anti-correlated filters (`results/day13/planner_fit_v1.md`). **v2** is within 1.25x of the best fixed strategy at all 15 SIFT100k points (`results/day13/planner_v2.md`) and within 0.75-0.98 of it on SIFT1M, up to 152x faster than brute force (`results/final/2026-12-20/summary.md`).
 
@@ -181,7 +181,7 @@ Write protocol: write `snap.tmp` -> `Sync` -> `Close` -> `Rename` to the final n
 
 * Insert/Remove: take `writer_mutex` (one writer at a time); validate; append to the WAL and fsync **without** holding the shared lock (the slow part, so readers keep running during the fsync); then take the state lock exclusively only for the in-memory apply (metadata + index); release both; ack.
 * Search: state lock shared; any number of concurrent readers.
-* Checkpoint/Compact: `writer_mutex` first, then the state lock exclusively, so they never run alongside a WAL append or rotation and never write a snapshot whose `last_lsn` includes a record not yet applied in memory.
+* Checkpoint/Compact: `writer_mutex` only, so they never run alongside a WAL append or rotation and never write a snapshot whose `last_lsn` includes a record not yet applied in memory. Only the holder of `writer_mutex` changes the state, so it can read it next to searches. Compact takes the state lock just to swap in the rebuilt state (ADR 0016).
 * **Writer-priority turnstile.** `std::shared_mutex` on glibc prefers readers: continuous searches starved inserts and checkpoints (a real hang in `ConcurrencyTest` on slow-fsync disks). An exclusive locker now holds a small `turnstile` mutex while it waits, and new readers pass through the turnstile first (`src/db/db.cc`).
 
 Why not a lock-free or per-node-locked graph: the thesis of the project is filter strategy, not concurrent graph mutation, and a reader-writer lock is verifiable under ThreadSanitizer (tsan subset of the tests, run in CI). A single writer is a stated limitation (Section 10). Measured read-only scaling (SIFT100k, ef=100): 1 / 2 / 4 / 8 threads give 11.0k / 21.4k / 36.5k / 46.0k QPS.
@@ -199,10 +199,10 @@ Why not a lock-free or per-node-locked graph: the thesis of the project is filte
 ## 10. Limitations
 
 * No neighbour repair: deleting a node leaves a tombstone in the graph; heavy deletion degrades connectivity until compaction.
-* Compaction (`Compact()`) rebuilds the index and blocks the DB for the whole rebuild.
+* Compaction (`Compact()`) rebuilds the whole index; writes wait for it, and it needs memory for two.
 * A single writer; readers run concurrently with it (Section 8).
 * No quantization; everything is in memory at 4*D bytes per vector (no mmap, no disk-resident index such as DiskANN: it would complicate recovery and defeat the point, which is measuring filters).
-* Filter attributes are integers (bucketed ranges); no free-text or float filters.
+* Filter attributes are integers, one value per vector; no free-text or float filters.
 * The index construction is filter-unaware (no ACORN-style construction); traversal quality under restrictive filters is limited by the graph's connectivity, which is exactly what the percolation analysis quantifies.
 
 ## 11. Tooling note
