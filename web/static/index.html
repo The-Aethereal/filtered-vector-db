@@ -92,6 +92,8 @@
   <details id="how"><summary>How it works</summary>
     <p><b>Meaning becomes position.</b> A small language model turns each paper into 384 numbers. Papers about similar
       things get similar numbers, so “closest in meaning” becomes “nearest point”.</p>
+    <p><b>Exact words still count.</b> Meaning alone does not know names and numbers. Papers that contain all of your words, or
+      the arXiv number you typed, are mixed in and marked.</p>
     <p><b>A map avoids measuring everything.</b> The database links each paper to some of its neighbours. A search starts
       somewhere and keeps stepping to whichever neighbour is closer to your question, so it measures about a thousand papers instead
       of all of them. The method is called HNSW.</p>

@@ -96,6 +96,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .paper h3 { margin: 0; font: 600 1.2rem/1.35 var(--serif); overflow-wrap: anywhere; } .paper h3 a { color: var(--ink); text-decoration: none; } .paper h3 a:hover { text-decoration: underline; color: var(--accent); }
 .meta { color: var(--soft); font-size: .92rem; margin: .25rem 0 0; display: flex; flex-wrap: wrap; gap: .1rem .9rem; align-items: center; }
 .match { display: inline-flex; align-items: center; gap: .45rem; } .match i { width: 4rem; height: .4rem; border-radius: 9px; background: var(--line); overflow: hidden; } .match i b { display: block; height: 100%; background: var(--accent); }
+.exact { background: var(--mark-tint); color: var(--mark); border-radius: 6px; padding: 0 .45rem; }
 .summary { margin: .5rem 0 0; overflow-wrap: anywhere; } .summary.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .6rem; } .actions button { font-size: .93rem; padding: .3rem .75rem; min-height: 2.5rem; }
 .actions [aria-pressed=true] { background: var(--tint); border-color: var(--accent); color: var(--accent); font-weight: 600; }

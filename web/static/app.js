@@ -79,9 +79,10 @@ function card(p, { match = false, because = null } = {}) {
     fill.style.width = Math.max(4, Math.min(100, p.similarity * 100)) + "%";
     strength = el("span", { class: "match" }, el("i", { "aria-hidden": "true" }, fill), `${Math.round(Math.max(0, p.similarity) * 100)} % match`);
   }
+  const exact = match && p.exact ? el("span", { class: "exact" }, "contains your words") : null;
   return el("li", { class: "paper" },
     el("h3", {}, el("a", { href: address(p), rel: "noopener" }, p.title)),
-    el("p", { class: "meta" }, strength, el("span", {}, p.topic), el("span", {}, `${MONTHS[p.month - 1] ?? ""} ${p.year}`.trim()),
+    el("p", { class: "meta" }, strength, exact, el("span", {}, p.topic), el("span", {}, `${MONTHS[p.month - 1] ?? ""} ${p.year}`.trim()),
       because && el("span", {}, "from “" + because + "”")),
     summary,
     el("div", { class: "actions" }, save, more,
