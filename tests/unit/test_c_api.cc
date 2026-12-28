@@ -124,6 +124,56 @@ TEST(CApi, SearchStatsEfAndVectors) {
   vecdb_close(h);
 }
 
+TEST(CApi, OptionsBatchAndCompact) {
+  const std::string dir = TempDir("options");
+  const char* names[] = {"parity", "size"};
+  vecdb_options o;
+  vecdb_options_init(&o);
+  EXPECT_EQ(o.checkpoint_every, 10000u);
+  EXPECT_EQ(vecdb_open_with(dir.c_str(), &o), nullptr);  // dim 0 and nothing there
+  o.dim = kDim;
+  o.n_attrs = 2;
+  o.attr_names = names;
+  o.sync = VECDB_SYNC_NONE;
+  o.m = 6;
+  vecdb_handle* h = vecdb_open_with(dir.c_str(), &o);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  vecdb_settings s;
+  ASSERT_EQ(vecdb_get_settings(h, &s), 0);
+  EXPECT_EQ(s.m, 6u);
+  EXPECT_EQ(s.m0, 12u);
+
+  const uint64_t ids[] = {1, 2, 3};
+  const float vecs[3 * kDim] = {1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0};
+  const uint32_t counts[] = {2, 0, 1}, values[] = {1, 5, 9};
+  const uint16_t attr_ids[] = {0, 1, 1};
+  ASSERT_EQ(vecdb_insert_batch(h, 3, ids, vecs, counts, attr_ids, values), 0) << vecdb_last_error();
+  uint64_t got[3];
+  float d[3];
+  EXPECT_EQ(vecdb_search(h, vecs, 3, "size = 9", VECDB_STRATEGY_AUTO, got, d), 1);
+  EXPECT_EQ(got[0], 3u);
+  EXPECT_EQ(vecdb_search(h, vecs, 3, "parity = 1 AND size = 5", VECDB_STRATEGY_AUTO, got, d), 1);
+  EXPECT_NE(vecdb_insert_batch(h, 1, ids, vecs, nullptr, nullptr, nullptr), 0);  // id 1 exists
+  EXPECT_NE(std::string(vecdb_last_error()).find("item 0"), std::string::npos);
+  EXPECT_NE(vecdb_insert_batch(h, 1, nullptr, vecs, nullptr, nullptr, nullptr), 0);
+  EXPECT_NE(vecdb_insert_batch(h, 3, ids, vecs, counts, nullptr, nullptr), 0);
+  EXPECT_EQ(vecdb_insert_batch(h, 0, nullptr, nullptr, nullptr, nullptr, nullptr), 0);
+
+  ASSERT_EQ(vecdb_remove(h, 2), 0);
+  vecdb_stats st;
+  ASSERT_EQ(vecdb_get_stats(h, &st), 0);
+  EXPECT_EQ(st.deleted, 1u);
+  EXPECT_EQ(st.log_records, 4u);
+  EXPECT_EQ(st.maintenance_ok, 1);
+  ASSERT_EQ(vecdb_compact(h), 0) << vecdb_last_error();
+  ASSERT_EQ(vecdb_get_stats(h, &st), 0);
+  EXPECT_EQ(st.deleted, 0u);
+  EXPECT_EQ(st.log_records, 0u);
+  EXPECT_NE(vecdb_compact(nullptr), 0);
+  EXPECT_NE(vecdb_checkpoint(nullptr), 0);
+  vecdb_close(h);
+}
+
 TEST(CApi, CompoundFilters) {
   const std::string dir = TempDir("filters");
   const char* names[] = {"parity"};

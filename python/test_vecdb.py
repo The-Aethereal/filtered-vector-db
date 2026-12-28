@@ -56,7 +56,7 @@ class VecDBTest(unittest.TestCase):
                 for i in range(600):
                     db.insert(i, [i, i % 7, i % 11, 1], {"parity": i % 2})
                 db.remove(0)
-                self.assertEqual(db.stats(), {"live": 599, "deleted": 1})
+                self.assertEqual(db.stats(), {"live": 599, "deleted": 1, "log_records": 601, "maintenance_ok": True})
                 for name in ("pre", "post", "strict", "permissive"):
                     hits, st = db.search_with_stats([300, 0, 0, 0], 5, "parity = 1", name)
                     self.assertEqual((st["strategy"], st["passing"], len(hits)), (name, 300, 5))
@@ -69,6 +69,32 @@ class VecDBTest(unittest.TestCase):
                 self.assertEqual(db.get_vector(8), [8, 1, 8, 1])
                 with self.assertRaises(vecdb.VecDBError):
                     db.get_vector(0)
+
+    def test_insert_many_compact_and_options(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["a", "b"], M=8, ef_construction=50, checkpoint_every=40) as db:
+                self.assertEqual((db.settings["M"], db.settings["M0"], db.settings["ef_construction"]), (8, 16, 50))
+                db.insert_many(range(30), [vec(i) for i in range(30)], [{"b": i % 3, "a": 1} if i % 2 else None for i in range(30)])
+                self.assertEqual(db.stats()["log_records"], 30)
+                self.assertEqual(sorted(h[0] for h in db.search(vec(0), 30, "a = 1 AND b = 0")), [3, 9, 15, 21, 27])
+                for ids, vecs, attrs in (([50, 5], [vec(1)] * 2, None), ([50, 50], [vec(1)] * 2, None), ([50], [[1]], None),
+                                         ([50], [vec(1)], []), ([50, 51], [vec(1)], None), ([50], [vec(1)], [{"z": 1}]),
+                                         ([50], [[float("nan")] * 4], None), ([-1], [vec(1)], None)):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.insert_many(ids, vecs, attrs)
+                self.assertEqual(db.stats()["live"], 30)  # a bad batch inserts nothing
+                db.insert_many([], [])
+                for i in range(10):
+                    db.remove(i)
+                self.assertEqual(db.stats()["log_records"], 0)  # the 40th write checkpointed
+                self.assertEqual(db.stats()["deleted"], 10)
+                db.compact()
+                self.assertEqual(db.stats()["deleted"], 0)
+                self.assertEqual(db.search(vec(12), 1)[0][0], 12)
+            self.assertEqual(vecdb.VecDB(d).settings["M"], 8)
+            for bad in ({"M": 1}, {"ef_construction": 0}, {"compact_at": 2}, {"checkpoint_every": -1}):
+                with self.assertRaises(vecdb.VecDBError):
+                    vecdb.VecDB(d + "/new", DIM, **bad)
 
     def test_huge_k_allocates_only_what_exists(self):
         with tempfile.TemporaryDirectory() as d:
@@ -173,6 +199,10 @@ class VecDBTest(unittest.TestCase):
             with vecdb.VecDB(d, DIM, sync="none") as db:
                 db.insert(7, np.array([1, 2, 3, 4], dtype=np.float64))
                 self.assertEqual(db.search(np.array([1, 2, 3, 4], dtype=np.float32), 1)[0][0], 7)
+                db.insert_many(np.arange(10, 15), np.arange(20).reshape(5, 4))
+                self.assertEqual(db.get_vector(12), [8, 9, 10, 11])
+                with self.assertRaises(vecdb.VecDBError):
+                    db.insert_many([20], np.zeros((1, 5)))
 
 
 if __name__ == "__main__":

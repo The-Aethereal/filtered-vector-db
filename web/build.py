@@ -85,7 +85,8 @@ def build(rows, out):
         CREATE VIRTUAL TABLE words USING fts5(title, abstract, content='papers', content_rowid='id',
                                               tokenize='porter unicode61');""")
     n = 0
-    with vecdb.VecDB(os.path.join(tmp, "db"), DIM, ATTRS, metric="cosine", sync="none") as db:
+    with vecdb.VecDB(os.path.join(tmp, "db"), DIM, ATTRS, metric="cosine", sync="none",
+                     checkpoint_every=0) as db:  # one checkpoint at the end is enough
         for i, (p, vector) in enumerate(rows):
             c = categories.setdefault(p["primary"], len(categories))
             db.insert(i, vector, {"category": c, "year": p["year"], "month": p["month"]})

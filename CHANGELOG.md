@@ -33,6 +33,8 @@ the full history.
 
 ### Added
 
+- C and Python reach everything the engine does: index and maintenance settings (`vecdb_options`, `vecdb_open_with`; keyword
+  arguments of `VecDB`), `vecdb_insert_batch` / `insert_many`, `vecdb_compact` / `compact`.
 - **Automatic checkpoints**, on by default: after 10,000 writes and a quarter of the vector count, so the log and the next
   open stay short. `Options::checkpoint_every = 0` turns them off. Automatic compaction (`compact_at`) is off by default.
 - **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare

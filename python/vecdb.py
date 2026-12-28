@@ -37,6 +37,12 @@ def _find_lib():
 _lib = None
 
 
+class _Options(ctypes.Structure):
+    _fields_ = [("dim", ctypes.c_uint32), ("n_attrs", ctypes.c_uint32), ("attr_names", ctypes.POINTER(ctypes.c_char_p)),
+                ("metric", ctypes.c_int), ("sync", ctypes.c_int), ("m", ctypes.c_uint32),
+                ("ef_construction", ctypes.c_uint32), ("checkpoint_every", ctypes.c_uint64), ("compact_at", ctypes.c_double)]
+
+
 class _Settings(ctypes.Structure):
     _fields_ = [("dim", ctypes.c_uint32), ("metric", ctypes.c_int), ("n_attrs", ctypes.c_uint32),
                 ("m", ctypes.c_uint32), ("m0", ctypes.c_uint32), ("ef_construction", ctypes.c_uint32),
@@ -50,7 +56,8 @@ class _SearchStats(ctypes.Structure):
 
 
 class _Stats(ctypes.Structure):
-    _fields_ = [("live", ctypes.c_uint64), ("deleted", ctypes.c_uint64)]
+    _fields_ = [("live", ctypes.c_uint64), ("deleted", ctypes.c_uint64), ("log_records", ctypes.c_uint64),
+                ("maintenance_ok", ctypes.c_int)]
 
 
 def _load():
@@ -59,11 +66,14 @@ def _load():
         return _lib
     lib = ctypes.CDLL(_find_lib())
     c_p = ctypes.c_void_p
-    lib.vecdb_open.restype = c_p
-    lib.vecdb_open.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_uint32,
-                               ctypes.POINTER(ctypes.c_char_p), ctypes.c_int, ctypes.c_int]
-    lib.vecdb_open_existing.restype = c_p
-    lib.vecdb_open_existing.argtypes = [ctypes.c_char_p, ctypes.c_int]
+    lib.vecdb_options_init.restype = None
+    lib.vecdb_options_init.argtypes = [ctypes.POINTER(_Options)]
+    lib.vecdb_open_with.restype = c_p
+    lib.vecdb_open_with.argtypes = [ctypes.c_char_p, ctypes.POINTER(_Options)]
+    lib.vecdb_insert_batch.restype = ctypes.c_int
+    lib.vecdb_insert_batch.argtypes = [c_p, ctypes.c_uint32] + [ctypes.c_void_p] * 5
+    lib.vecdb_compact.restype = ctypes.c_int
+    lib.vecdb_compact.argtypes = [c_p]
     lib.vecdb_get_settings.restype = ctypes.c_int
     lib.vecdb_get_settings.argtypes = [c_p, ctypes.POINTER(_Settings)]
     lib.vecdb_attr_name.restype = ctypes.c_char_p
@@ -147,6 +157,25 @@ def _float_buf(vec, dim):
     return buf, ctypes.addressof(buf)
 
 
+def _matrix_buf(vecs, n, dim):
+    """Like _float_buf for n vectors, one after the other."""
+    try:
+        import numpy as np
+        if isinstance(vecs, np.ndarray):
+            arr = np.ascontiguousarray(vecs, dtype=np.float32)
+            if arr.shape != (n, dim):
+                raise VecDBError("vectors must have shape (%d, %d), got %s" % (n, dim, arr.shape))
+            return arr, arr.ctypes.data
+    except ImportError:
+        pass
+    buf = (ctypes.c_float * max(1, n * dim))()
+    for i, v in enumerate(vecs):
+        if len(v) != dim:
+            raise VecDBError("vector %d has length %d, not %d" % (i, len(v), dim))
+        buf[i * dim:(i + 1) * dim] = v
+    return buf, ctypes.addressof(buf)
+
+
 class VecDB:
     """VecDB(path) opens an existing database with the settings it was created with.
 
@@ -155,20 +184,37 @@ class VecDB:
 
     _h = None
 
-    def __init__(self, path, dim=None, attrs=(), metric="l2", sync="every_record"):
+    def __init__(self, path, dim=None, attrs=(), metric="l2", sync="every_record", *, M=None, ef_construction=None,
+                 checkpoint_every=None, compact_at=None):
+        """M, ef_construction: index settings, used when the database is created (default 16, 200).
+        checkpoint_every: write a snapshot after this many writes, 0 = never (default 10000).
+        compact_at: rebuild the index when this share of it is deleted, 0 = never (default 0)."""
         lib = _load()
-        s = _choice(sync, _SYNCS, "sync")
+        o = _Options()
+        lib.vecdb_options_init(ctypes.byref(o))
+        o.sync = _choice(sync, _SYNCS, "sync")
         if dim is None:
-            if list(attrs) or metric != "l2":
-                raise VecDBError("attrs and metric need dim; to open an existing database, give only its path")
-            self._h = lib.vecdb_open_existing(os.fsencode(path), s)
+            if attrs or metric != "l2" or M is not None or ef_construction is not None:
+                raise VecDBError("attrs, metric, M and ef_construction need dim; to open an existing database, give only its path")
         else:
             if isinstance(attrs, (str, bytes)):
                 raise VecDBError("attrs must be a list of names, got %r" % (attrs,))
             attrs = [_text(a, "attribute name") for a in attrs]
-            names = (ctypes.c_char_p * max(1, len(attrs)))(*attrs)
-            self._h = lib.vecdb_open(os.fsencode(path), _uint(dim, 32, "dim"), len(attrs), names,
-                                     _choice(metric, _METRICS, "metric"), s)
+            o.dim = _uint(dim, 32, "dim")
+            if o.dim == 0:
+                raise VecDBError("dim must be at least 1")
+            o.n_attrs = len(attrs)
+            o.attr_names = (ctypes.c_char_p * max(1, len(attrs)))(*attrs)
+            o.metric = _choice(metric, _METRICS, "metric")
+        if M is not None:
+            o.m = _uint(M, 32, "M")
+        if ef_construction is not None:
+            o.ef_construction = _uint(ef_construction, 32, "ef_construction")
+        if checkpoint_every is not None:
+            o.checkpoint_every = _uint(checkpoint_every, 64, "checkpoint_every")
+        if compact_at is not None:
+            o.compact_at = float(compact_at)
+        self._h = lib.vecdb_open_with(os.fsencode(path), ctypes.byref(o))
         if not self._h:
             raise _err("open")
         st = _Settings()
@@ -180,23 +226,50 @@ class VecDB:
                          "M0": st.m0, "ef_construction": st.ef_construction,
                          "normalized": bool(st.normalized)}
 
-    def insert(self, id, vec, attrs=None):
-        """attrs: dict attr-name-or-index -> uint32 value, in any order."""
-        id = _uint(id, 64, "id")
-        pairs = []
-        if attrs is not None and not hasattr(attrs, "items"):
+    def _pairs(self, attrs):
+        """[(attribute id, value)] in the ascending order the engine wants."""
+        if attrs is None:
+            return []
+        if not hasattr(attrs, "items"):
             raise VecDBError("attrs must be a dict of attribute name -> value, got %r" % (attrs,))
-        for k, v in (attrs or {}).items():
+        pairs = []
+        for k, v in attrs.items():
             if isinstance(k, str):
                 if k not in self.attrs:
                     raise VecDBError("unknown attribute %r (have: %s)" % (k, ", ".join(self.attrs)))
                 k = self.attrs.index(k)
             pairs.append((_uint(k, 16, "attribute index"), _uint(v, 32, "attribute value")))
-        pairs.sort()  # the engine wants ascending attribute ids
-        ids, vals = [p[0] for p in pairs], [p[1] for p in pairs]
+        return sorted(pairs)
+
+    def insert_many(self, ids, vecs, attrs=None):
+        """Inserts many vectors with one fsync instead of one each; much faster with sync="every_record".
+
+        vecs: a 2-d numpy array or a list of vectors. attrs: a list with one dict (or None) per vector.
+        If an item is invalid or its id exists, nothing is inserted and the error names the item. When it returns,
+        everything is as durable as after insert(). It is not atomic: after a crash in the middle, the first items
+        may exist without the rest."""
+        ids = [_uint(i, 64, "id") for i in ids]
         n = len(ids)
-        ids_b = (ctypes.c_uint16 * max(1, n))(*ids)
-        vals_b = (ctypes.c_uint32 * max(1, n))(*vals)
+        if len(vecs) != n or (attrs is not None and len(attrs) != n):
+            raise VecDBError("ids, vecs and attrs must have the same length")
+        flat = _matrix_buf(vecs, n, self.dim)
+        pairs = [self._pairs(a) for a in attrs] if attrs is not None else []
+        every = [p for item in pairs for p in item]
+        counts = (ctypes.c_uint32 * max(1, n))(*[len(p) for p in pairs])
+        rc = _load().vecdb_insert_batch(
+            self._handle(), n, (ctypes.c_uint64 * max(1, n))(*ids), flat[1], counts,
+            (ctypes.c_uint16 * max(1, len(every)))(*[p[0] for p in every]),
+            (ctypes.c_uint32 * max(1, len(every)))(*[p[1] for p in every]))
+        if rc != 0:
+            raise _err("insert_many")
+
+    def insert(self, id, vec, attrs=None):
+        """attrs: dict attr-name-or-index -> uint32 value, in any order."""
+        id = _uint(id, 64, "id")
+        pairs = self._pairs(attrs)
+        n = len(pairs)
+        ids_b = (ctypes.c_uint16 * max(1, n))(*[p[0] for p in pairs])
+        vals_b = (ctypes.c_uint32 * max(1, n))(*[p[1] for p in pairs])
         keep, ptr = _float_buf(vec, self.dim)
         rc = _load().vecdb_insert(self._handle(), id, ptr, n, ctypes.addressof(ids_b),
                                   ctypes.addressof(vals_b))
@@ -243,18 +316,27 @@ class VecDB:
         return list(buf)
 
     def stats(self):
-        """{"live": vectors that can be found, "deleted": removed ones still in the index}."""
+        """live: vectors that can be found. deleted: removed ones still in the index until compact().
+        log_records: writes since the last checkpoint, replayed by the next open. maintenance_ok: False if the last
+        automatic checkpoint or compaction failed, for example on a full disk."""
         out = _Stats()
         if _load().vecdb_get_stats(self._handle(), ctypes.byref(out)) != 0:
             raise _err("stats")
-        return {"live": out.live, "deleted": out.deleted}
+        return {"live": out.live, "deleted": out.deleted, "log_records": out.log_records,
+                "maintenance_ok": bool(out.maintenance_ok)}
 
     def _handle(self):
         if not self._h:
             raise VecDBError("the database is closed")
         return self._h
 
+    def compact(self):
+        """Rebuilds the index without deleted vectors. Searches in other threads go on; writes wait."""
+        if _load().vecdb_compact(self._handle()) != 0:
+            raise _err("compact")
+
     def checkpoint(self):
+        """Writes a snapshot, so that the next open is fast. Searches in other threads go on; writes wait."""
         if _load().vecdb_checkpoint(self._handle()) != 0:
             raise _err("checkpoint")
 

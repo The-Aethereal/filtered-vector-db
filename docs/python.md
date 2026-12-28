@@ -25,6 +25,11 @@
 - `ef`: how many candidates a graph search keeps (default `max(k, 100)`); more is slower and more accurate.
 - `db.search_with_stats(...)` returns `(hits, stats)`: the strategy that ran, distances computed, how many vectors pass
   the filter, time in ms. `db.stats()` gives live and deleted counts, `db.get_vector(id)` a stored vector.
+- `db.insert_many(ids, vecs, attrs)` shares one fsync between all of them (100 or more at a time is a good size). A bad item
+  inserts nothing; a crash in the middle may leave the first items without the rest.
+- `db.compact()` removes deleted vectors from the index; `db.checkpoint()` makes the next open fast. Searches in other threads go on
+  during both. A checkpoint starts by itself after 10,000 writes: `VecDB(..., checkpoint_every=0)` turns that off,
+  `compact_at=0.3` also compacts when 30 % of the index is deleted. `M` and `ef_construction` set the index at creation.
 - filter: `None`/`""` or an expression with `=`, `IN [..]`, `BETWEEN .. AND ..`, `AND`, `OR`, `NOT` and parentheses,
   e.g. `"year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"` (the same language as the CLI).
 - attributes: a dict in any order; values are integers in 0..4294967295, anything else raises `VecDBError`.
