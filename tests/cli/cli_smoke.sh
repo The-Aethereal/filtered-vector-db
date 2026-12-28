@@ -21,6 +21,21 @@ want '^vectors  3 live, 0 deleted' "$T/stats"
 [ "$(cut -f1 "$T/hits" | tr '\n' ' ')" = "1 3 " ] || die "wrong hits: $(cat "$T/hits")"
 want '^strategy=auto chosen=(pre|post|strict|permissive) ' "$T/err"
 
+# ---- backup of a database that another process has open ----
+"$VECDB" insert --dir "$T/db" --id 50 --vec 5,5 >/dev/null          # after the last checkpoint
+exec 9<"$T/db/LOCK"; flock -n 9 || die "cannot take the lock"        # what an open database holds
+if "$VECDB" stats --dir "$T/db" >/dev/null 2>&1; then die "the lock does not work"; fi
+"$VECDB" backup --dir "$T/db" --to "$T/copy" >"$T/out" || die "backup of an open database"
+want '^backed up 3 vectors, as of the last checkpoint' "$T/out"
+if "$VECDB" backup --dir "$T/db" --to "$T/copy" 2>/dev/null; then die "backup over an existing directory"; fi
+exec 9<&-
+"$VECDB" search --dir "$T/copy" --vec 1,1 --k 2 --filter "color = 1" 2>/dev/null >"$T/hits2"
+cmp "$T/hits" "$T/hits2" || die "the backup gives other results"
+"$VECDB" create --dir "$T/fresh" --dim 2 >/dev/null
+if "$VECDB" backup --dir "$T/fresh" --to "$T/copy2" 2>"$T/err"; then die "backup without a snapshot"; fi
+want "run 'vecdb checkpoint' first" "$T/err"
+[ ! -e "$T/copy2" ] || die "a failed backup left files"
+
 # ---- help, and errors that say what to do ----
 "$VECDB" --help >"$T/help" || die "--help must succeed"
 want '^  vecdb search ' "$T/help"
