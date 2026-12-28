@@ -60,7 +60,7 @@ Stage 3, website
 - [x] sample dataset, embedding without PyTorch · HTTP API, limits, error messages
 - [x] interface: first screen, examples, strategy comparison, find similar, how it works, limits
 - [x] getting-started steps and daily set · next-day return, counted without identifying anyone
-- [x] Docker, deployment notes · load test (1,000 users, 10 minutes): no errors, 95 % of searches under 12 ms
+- [x] Docker, deployment notes · load test (1,000 users, 10 minutes): no errors, 95 % of searches under 7 ms
 
 Stage 4, bug hunt
 - [x] `docs/BUG_HUNT.md`: API, CLI, C, Python, site; kill, full disk, double open, search against exact scan
@@ -74,7 +74,7 @@ Stage 6, 10x and engine
 - [x] F9 planner on clustered data · all of it in C and Python (F11b)
 
 Stage 7, tests
-- [ ] keep, speed up, merge or delete each test; coverage and mutation proof; 20 runs, also under load
+- [x] `docs/TEST_PURGE.md`: 657 s -> 27 s, same coverage, 25 of 25 broken lines caught, 20 of 20 runs
 
 Last: README, INTERVIEW_PREP, CHANGELOG, format documents; pull request `v1.1` → `main`, left open.
 
