@@ -91,7 +91,10 @@ def make(depth):
     x = r.random()
     if depth == 0 or x < .4:
         k = r.choice("ab"); n = r.randrange(7); m = r.randrange(7)
-        return r.choice([("%s = %d" % (k, n), lambda v: v.get(k) == n), ("%s IN [%d, %d]" % (k, n, m), lambda v: v.get(k) in (n, m)),
+        return r.choice([("%s = %d" % (k, n), lambda v: v.get(k) == n), ("%s != %d" % (k, n), lambda v: v.get(k) != n),
+                         ("%s < %d" % (k, n), lambda v: k in v and v[k] < n), ("%s >= %d" % (k, n), lambda v: k in v and v[k] >= n),
+                         ("%s <= %d" % (k, n), lambda v: k in v and v[k] <= n), ("%s > %d" % (k, n), lambda v: k in v and v[k] > n),
+                         ("%s IN [%d, %d]" % (k, n, m), lambda v: v.get(k) in (n, m)),
                          ("%s BETWEEN %d AND %d" % (k, min(n, m), max(n, m)), lambda v: k in v and min(n, m) <= v[k] <= max(n, m))])
     l, rr = make(depth - 1), make(depth - 1)
     if x < .6: return ("(%s AND %s)" % (l[0], rr[0]), lambda v: l[1](v) and rr[1](v))
@@ -103,7 +106,7 @@ for _ in range(1500):
     for s in ("pre", "auto"):
         got = {i for i, _ in db.search([.5, .5], 400, text, s)}
         if got != want: bad += 1; print("WRONG", s, text, len(got), len(want))
-alphabet = ["a", "b", "=", "IN", "[", "]", "(", ")", "AND", "OR", "NOT", "BETWEEN", "1", "99999999999", "..", ",", "\0", "é", "'", "-", " "]
+alphabet = ["a", "b", "=", "<", ">=", "!=", "!", "IN", "[", "]", "(", ")", "AND", "OR", "NOT", "BETWEEN", "1", "99999999999", "..", ",", "\0", "é", "'", "-", " "]
 for _ in range(20000):
     text = " ".join(r.choice(alphabet) for _ in range(r.randrange(1, 12)))
     try: db.search([.5, .5], 3, text)

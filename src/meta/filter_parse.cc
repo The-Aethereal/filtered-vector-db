@@ -8,7 +8,7 @@
 namespace vecdb {
 namespace {
 
-enum class Tok { End, Ident, Num, Eq, LParen, RParen, LBracket, RBracket, Comma, DotDot };
+enum class Tok { End, Ident, Num, Eq, Compare, LParen, RParen, LBracket, RBracket, Comma, DotDot };
 
 struct Token {
   Tok kind = Tok::End;
@@ -78,6 +78,17 @@ class Parser {
         cur_.text = "==";
         ++pos_;
       }
+      return Status::OK();
+    }
+    if (c == '<' || c == '>' || c == '!') {
+      cur_.text = std::string(1, c);
+      ++pos_;
+      if (pos_ < s_.size() && s_[pos_] == '=') {
+        cur_.text += '=';
+        ++pos_;
+      }
+      if (cur_.text == "!") return Err(cur_, "expected '!='");
+      cur_.kind = Tok::Compare;
       return Status::OK();
     }
     if (c == '.' && pos_ + 1 < s_.size() && s_[pos_ + 1] == '.') {
@@ -198,6 +209,19 @@ class Parser {
       if (is_error(v)) return std::get<Status>(v);
       return FilterExpr{Eq{attr, std::get<uint32_t>(v)}};
     }
+    if (cur_.kind == Tok::Compare) {
+      const std::string op = cur_.text;
+      if (Status st = Next(); !st.ok()) return st;
+      Result<uint32_t> r = ExpectNum("a number after a comparison");
+      if (is_error(r)) return std::get<Status>(r);
+      const uint32_t v = std::get<uint32_t>(r);
+      const FilterExpr nothing = In{attr, {}};
+      if (op == "<") return v == 0 ? nothing : FilterExpr{Range{attr, 0, v - 1}};
+      if (op == "<=") return FilterExpr{Range{attr, 0, v}};
+      if (op == ">") return v == UINT32_MAX ? nothing : FilterExpr{Range{attr, v + 1, UINT32_MAX}};
+      if (op == ">=") return FilterExpr{Range{attr, v, UINT32_MAX}};
+      return FilterExpr{std::make_shared<const Not>(Not{Eq{attr, v}})};  // !=
+    }
     if (IsKw("BETWEEN")) {
       if (Status st = Next(); !st.ok()) return st;
       Result<uint32_t> lo = ExpectNum("a number after BETWEEN");
@@ -249,8 +273,8 @@ class Parser {
       if (is_range) return FilterExpr{Range{attr, lo, hi}};
       return FilterExpr{In{attr, std::move(vs)}};
     }
-    return Err(cur_,
-               "expected '=', IN or BETWEEN after '" + name.text + "', got " + Describe(cur_));
+    return Err(cur_, "expected a comparison, IN or BETWEEN after '" + name.text + "', got " +
+                         Describe(cur_));
   }
 
   const std::string& s_;
