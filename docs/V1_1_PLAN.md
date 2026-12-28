@@ -30,7 +30,7 @@ node ids become user ids.
 ## Checklist
 
 Stage 2, settings and CLI
-- [ ] F1 CLI cosine databases in Python · F2 engine owns its settings · F3 attribute names · F4 `--help`
+- [x] F1 CLI cosine databases in Python · F2 engine owns its settings · F3 attribute names · F4 `--help`
 
 Stage 3, website
 - [ ] F11a search statistics, `ef` and settings in C and Python (F10) · F13 limit on `k`

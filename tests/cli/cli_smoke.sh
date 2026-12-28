@@ -21,6 +21,23 @@ want '^vectors  3 live, 0 deleted' "$T/stats"
 [ "$(cut -f1 "$T/hits" | tr '\n' ' ')" = "1 3 " ] || die "wrong hits: $(cat "$T/hits")"
 want '^strategy=auto chosen=(pre|post|strict|permissive) ' "$T/err"
 
+# ---- help, and errors that say what to do ----
+"$VECDB" --help >"$T/help" || die "--help must succeed"
+want '^  vecdb search ' "$T/help"
+"$VECDB" search --help >"$T/help" || die "search --help must succeed"
+"$VECDB" --version | grep -q '^vecdb [0-9]' || die "--version"
+for bad in "" "frobnicate" "search" "create --dir $T/x --dim 0" "create --dir $T/x --dim 4294967297"; do
+  rc=0; "$VECDB" $bad >/dev/null 2>"$T/err" || rc=$?
+  [ $rc = 2 ] || die "'vecdb $bad' exits $rc, want 2"
+  want "vecdb --help" "$T/err"
+done
+if "$VECDB" create --dir "$T/x" --dim 2 --attrs a,a 2>"$T/err"; then die "repeated name accepted"; fi
+if "$VECDB" create --dir "$T/db" --dim 2 2>"$T/err"; then die "create over a database"; fi
+want 'already holds a database' "$T/err"
+if "$VECDB" stats --dir "$T/nothing" 2>"$T/err"; then die "stats of nothing"; fi
+want 'no database in' "$T/err"
+[ ! -e "$T/nothing" ] || die "a failed command created $T/nothing"
+
 # ---- paper_search on the files scripts/arxiv/{embed,gt}.py produce ----
 mkdir -p "$T/data/gt"
 python3 -I - "$T/data" <<'PY'
@@ -53,4 +70,9 @@ want '^ 1\. \[.*\] Paper 11 \(id 11\)$' "$T/out"               # with it
 "$PAPERS" --db "$T/papers" --data "$T/data" --k 2 --eval >"$T/eval"
 want '^\| \(none\) \| 40 \| 1\.0000 ' "$T/eval"
 want '^\| category=math.ST year>=2011 \| 15 \| 1\.0000 ' "$T/eval"
+# the CLI opens a database that another program made
+"$VECDB" stats --dir "$T/papers" >"$T/stats"
+want '^metric   cosine$' "$T/stats"
+want '^attrs    category,year,month,cluster$' "$T/stats"
+want '^vectors  40 live' "$T/stats"
 echo "cli smoke: ok"

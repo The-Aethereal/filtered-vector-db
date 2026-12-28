@@ -20,6 +20,7 @@
 #include <unordered_map>
 
 #include "core/bytes.h"
+#include "db/settings.h"
 #include "meta/metadata_store.h"
 #include "meta/roaring_util.h"
 #include "query/strategies.h"
@@ -31,11 +32,7 @@
 namespace vecdb {
 namespace {
 
-// db/ snapshot sections (ids 300-399, see section_ids.h).
-constexpr uint32_t kMaxDim = 65536;   // HNSW load refuses more, so such a DB could never recover
-constexpr uint32_t kSecDbMeta = 300;  // u32 dim, u32 metric, u32 n_attrs, u64 last_lsn, u64 n_nodes
-constexpr uint32_t kSecDbIdMap = 301;  // n_nodes x u64: NodeId -> VecId (live or tombstone)
-constexpr uint32_t kSecDbLive = 302;   // Roaring portable bytes: live NodeIds
+constexpr uint32_t kMaxDim = 65536;  // HNSW load refuses more, so such a DB could never recover
 
 // "snap-<20 digits>.bin" -> lsn; false for anything else (snap.tmp, *.bad, ...).
 bool ParseSnapName(const std::string& n, uint64_t* lsn) {
@@ -63,10 +60,41 @@ bool UsableVector(std::span<const float> v) {
 }
 constexpr char kBadVector[] = "has a NaN, infinite or too large component";
 
+// Scales v to length 1 (an all-zero vector stays as it is).
+void Normalize(std::vector<float>* v) {
+  double n = 0;
+  for (float x : *v) n += double{x} * x;
+  if (n <= 0) return;
+  const auto inv = static_cast<float>(1.0 / std::sqrt(n));
+  for (float& x : *v) x *= inv;
+}
+
+// The settings to open with: `stored` wins, and what the caller did pass must agree with it.
+Status CheckAgainstStored(const Options& o, const Settings& stored, const std::string& dir) {
+  const auto differs = [&](const std::string& what) {
+    return Status::InvalidArgument(what + " differ from the ones the database in " + dir +
+                                   " was created with");
+  };
+  if (o.dim != 0) {
+    if (o.dim != stored.dim)
+      return Status::InvalidArgument("dim " + std::to_string(o.dim) + " != " +
+                                     std::to_string(stored.dim) + ", the dimension of " + dir);
+    // 1.0.x could only open a normalised cosine database as inner product: still allowed.
+    if (o.metric != stored.metric && !(stored.normalized && o.metric == Metric::InnerProduct))
+      return Status::InvalidArgument(std::string("metric ") + metric_name(o.metric) + " != " +
+                                     metric_name(stored.metric) + ", the metric of " + dir);
+  }
+  if ((o.dim != 0 || !o.schema.attrs.empty()) && o.schema.attrs != stored.schema.attrs)
+    return differs("attribute names or their order");
+  return Status::OK();
+}
+
 }  // namespace
 
 struct VecDB::Impl {
-  Options opts;
+  std::string dir;
+  Settings cfg;
+  SyncPolicy sync = SyncPolicy::EveryRecord;
   std::unique_ptr<Env> owned_env;
   Env* env = nullptr;
   std::unique_ptr<FileLock> dir_lock;  // declared before wal: released after it is destroyed
@@ -132,15 +160,17 @@ struct VecDB::Impl {
     return Status::OK();
   }
 
+  // The metric distances are computed with, which snapshots and WAL headers record.
+  Metric stored_metric() const { return cfg.normalized ? Metric::InnerProduct : cfg.metric; }
   // Recorded in every WAL header, so a DB without a snapshot also refuses the wrong metric or
   // attribute names.
-  uint16_t metric_tag() const { return static_cast<uint16_t>(opts.metric); }
-  uint32_t schema_tag() const { return schema_crc(opts.schema); }
+  uint16_t metric_tag() const { return static_cast<uint16_t>(stored_metric()); }
+  uint32_t schema_tag() const { return schema_crc(cfg.schema); }
 
   // Empty in-memory state (before a recovery attempt).
   void Reset() {
-    index = std::make_unique<HnswIndex>(opts.dim, opts.hnsw, dist, 1024);
-    meta = std::make_unique<MetadataStore>(opts.schema);
+    index = std::make_unique<HnswIndex>(cfg.dim, cfg.hnsw, dist, 1024);
+    meta = std::make_unique<MetadataStore>(cfg.schema);
     id_to_node.clear();
     node_to_id.clear();
     live = roaring::Roaring();
@@ -153,9 +183,9 @@ struct VecDB::Impl {
     index->save(w);
     meta->save(w);
     ByteWriter m;
-    m.u32(opts.dim);
-    m.u32(static_cast<uint32_t>(opts.metric));
-    m.u32(static_cast<uint32_t>(opts.schema.attrs.size()));
+    m.u32(cfg.dim);
+    m.u32(static_cast<uint32_t>(stored_metric()));
+    m.u32(static_cast<uint32_t>(cfg.schema.attrs.size()));
     m.u64(last_lsn);
     m.u64(node_to_id.size());
     w.add(kSecDbMeta, m.view());
@@ -166,7 +196,7 @@ struct VecDB::Impl {
     std::vector<std::byte> lb(live.getSizeInBytes());
     live.write(reinterpret_cast<char*>(lb.data()));
     w.add(kSecDbLive, lb);
-    return w.commit(env, opts.dir, last_lsn);
+    return w.commit(env, dir, last_lsn);
   }
 
   // Replaces the in-memory state with the snapshot at `path`; any failure -> error (caller Resets).
@@ -192,11 +222,11 @@ struct VecDB::Impl {
     const uint32_t dim = mrd.u32(), metric = mrd.u32(), n_attrs = mrd.u32();
     const uint64_t lsn = mrd.u64(), n = mrd.u64();
     if (!mrd.done()) return bad("bad db meta section");
-    if (dim != opts.dim) return mismatch("snapshot dim differs from Options::dim");
-    if (metric != static_cast<uint32_t>(opts.metric)) return mismatch("snapshot metric differs");
-    if (n_attrs != opts.schema.attrs.size() ||
-        std::get<std::unique_ptr<MetadataStore>>(mr)->schema().attrs != opts.schema.attrs)
-      return mismatch("snapshot attribute names or their order differ from Options::schema");
+    if (dim != cfg.dim) return mismatch("snapshot dim differs from the database settings");
+    if (metric != metric_tag()) return mismatch("snapshot metric differs");
+    if (n_attrs != cfg.schema.attrs.size() ||
+        std::get<std::unique_ptr<MetadataStore>>(mr)->schema().attrs != cfg.schema.attrs)
+      return mismatch("snapshot attribute names or their order differ from the settings");
     if (lsn != r.last_lsn()) return bad("db meta lsn differs from snapshot header");
     auto idx = std::move(std::get<std::unique_ptr<HnswIndex>>(ir));
     if (n != idx->size() || r.size(kSecDbIdMap) != n * 8) return bad("snapshot node count differs");
@@ -233,8 +263,7 @@ struct VecDB::Impl {
       return ApplyRemove(rec.id);
     };
     WalReplayResult res;
-    Status s =
-        ReplayWal(env, opts.dir, opts.dim, last_lsn, apply, &res, metric_tag(), schema_tag());
+    Status s = ReplayWal(env, dir, cfg.dim, last_lsn, apply, &res, metric_tag(), schema_tag());
     if (s.ok()) last_lsn = res.last_lsn;
     return s;
   }
@@ -243,7 +272,7 @@ struct VecDB::Impl {
   // A snapshot that fails to load is renamed to *.bad so that retention never counts it.
   Status Recover() {
     std::vector<std::string> names;
-    if (Status s = env->List(opts.dir, &names); !s.ok()) return s;
+    if (Status s = env->List(dir, &names); !s.ok()) return s;
     std::vector<std::pair<uint64_t, std::string>> snaps;
     for (const auto& n : names) {
       uint64_t lsn = 0;
@@ -253,7 +282,7 @@ struct VecDB::Impl {
     Status last_err;
     for (const auto& [lsn, name] : snaps) {
       Reset();
-      const std::string path = opts.dir + "/" + name;
+      const std::string path = dir + "/" + name;
       Status s = LoadSnapshot(path);
       if (!s.ok()) {
         if (s.code() == Status::Code::kInvalidArgument) return s;  // wrong Options: touch nothing
@@ -261,7 +290,7 @@ struct VecDB::Impl {
                      s.ToString().c_str());
         if (s.code() != Status::Code::kIOError) {
           (void)env->Rename(path, path + ".bad");
-          (void)env->SyncDir(opts.dir);
+          (void)env->SyncDir(dir);
         }
         last_err = s;
         continue;
@@ -286,7 +315,7 @@ struct VecDB::Impl {
   // every segment stays. Only called after the new snapshot is durable.
   Status Retention() {
     std::vector<std::string> names;
-    if (Status s = env->List(opts.dir, &names); !s.ok()) return s;
+    if (Status s = env->List(dir, &names); !s.ok()) return s;
     std::vector<std::pair<uint64_t, std::string>> snaps, segs;
     for (const auto& n : names) {
       uint64_t lsn = 0;
@@ -307,19 +336,19 @@ struct VecDB::Impl {
     if (doomed.empty()) return Status::OK();
     Status first_err;
     for (const auto& n : doomed) {
-      Status s = env->Remove(opts.dir + "/" + n);
+      Status s = env->Remove(dir + "/" + n);
       if (!s.ok() && first_err.ok()) first_err = s;
     }
-    Status s = env->SyncDir(opts.dir);
+    Status s = env->SyncDir(dir);
     return first_err.ok() ? s : first_err;
   }
 
   Status Validate(std::span<const float> v, std::span<const AttrValue> attrs) const {
-    if (v.size() != opts.dim) return Status::InvalidArgument("vector size != dim");
+    if (v.size() != cfg.dim) return Status::InvalidArgument("vector size != dim");
     if (!UsableVector(v)) return Status::InvalidArgument(std::string("vector ") + kBadVector);
     if (attrs.size() > kMaxAttrs) return Status::InvalidArgument("too many attributes");
     for (size_t i = 0; i < attrs.size(); ++i) {
-      if (attrs[i].attr >= opts.schema.attrs.size())
+      if (attrs[i].attr >= cfg.schema.attrs.size())
         return Status::InvalidArgument("attribute id out of schema");
       if (i > 0 && attrs[i].attr <= attrs[i - 1].attr)
         return Status::InvalidArgument("attributes must be strictly increasing by id");
@@ -364,17 +393,17 @@ Status VecDB::Close() {
 }
 
 Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
-  if (opts.dim == 0 || opts.dim > kMaxDim)
-    return Status::InvalidArgument("dim must be in 1..65536");
+  if (opts.dir.empty()) return Status::InvalidArgument("dir must not be empty");
+  if (opts.dim > kMaxDim) return Status::InvalidArgument("dim must be in 1..65536");
   if (opts.schema.attrs.size() > kMaxAttrs)
     return Status::InvalidArgument("schema has more than kMaxAttrs (16) attributes");
-  if (opts.dir.empty()) return Status::InvalidArgument("dir must not be empty");
   if (Status s = validate_hnsw_params(opts.hnsw); !s.ok()) return s;
-  const DistFn dist = dist_for(opts.metric, detect_simd());
-  if (dist == nullptr) return Status::InvalidArgument("unknown metric");
+  if (dist_for(opts.metric, detect_simd()) == nullptr)
+    return Status::InvalidArgument("unknown metric");
 
   auto impl = std::make_unique<Impl>();
-  impl->opts = opts;
+  impl->dir = opts.dir;
+  impl->sync = opts.sync;
   if (opts.env) {
     impl->env = opts.env;
   } else {
@@ -382,6 +411,11 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
     impl->env = impl->owned_env.get();
   }
   std::error_code ec;
+  if (opts.dim == 0) {  // look first, so that a wrong path is reported and not written to
+    auto r = read_settings(impl->env, opts.dir);
+    if (is_error(r) && std::get<Status>(r).code() == Status::Code::kNotFound)
+      return Status::InvalidArgument("no database in " + opts.dir + ": give a dim to create one");
+  }
   std::filesystem::create_directories(opts.dir, ec);
   if (ec) return Status::IOError("create_directories " + opts.dir + ": " + ec.message());
 
@@ -390,12 +424,29 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
       !s.ok() && s.code() != Status::Code::kNotImplemented)
     return s;
 
-  impl->dist = dist;
+  auto stored = read_settings(impl->env, opts.dir);
+  if (!is_error(stored)) {
+    impl->cfg = std::get<Settings>(std::move(stored));
+    if (Status s = CheckAgainstStored(opts, impl->cfg, opts.dir); !s.ok()) return s;
+  } else {
+    const Status& why = std::get<Status>(stored);
+    const bool is_new = why.code() == Status::Code::kNotFound;
+    if (!is_new && why.code() != Status::Code::kInvalidArgument) return why;
+    if (opts.dim == 0) return why;
+    if (is_new)
+      if (Status s = validate_new_schema(opts.schema); !s.ok()) return s;
+    impl->cfg = {opts.dim, opts.metric, opts.hnsw, opts.schema, false};
+  }
+  impl->dist = dist_for(impl->stored_metric(), detect_simd());
   if (Status s = impl->Recover(); !s.ok()) return s;
+  // Before the first WAL segment, so a database never holds a record without its settings. If the
+  // file is missing from an older database, recovery has just confirmed what is written here.
+  if (impl->env->FileSize(opts.dir + "/" + kSettingsFile) == 0)
+    if (Status s = write_settings(impl->env, opts.dir, impl->cfg); !s.ok()) return s;
   const uint64_t next_lsn = impl->last_lsn + 1;
 
   // Always a NEW segment (never append to an old one).
-  auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(next_lsn), opts.dim,
+  auto w = WalWriter::Create(impl->env, opts.dir + "/" + wal_segment_name(next_lsn), impl->cfg.dim,
                              next_lsn, opts.sync, impl->metric_tag(), impl->schema_tag());
   if (is_error(w)) return std::get<Status>(w);
   impl->wal = std::get<std::unique_ptr<WalWriter>>(std::move(w));
@@ -403,6 +454,17 @@ Result<std::unique_ptr<VecDB>> VecDB::Open(const Options& opts) {
 
   return std::unique_ptr<VecDB>(new VecDB(std::move(impl)));
 }
+
+Result<Settings> VecDB::ReadSettings(const std::string& dir, Env* env) {
+  std::unique_ptr<Env> posix;
+  if (env == nullptr) {
+    posix = NewPosixEnv();
+    env = posix.get();
+  }
+  return read_settings(env, dir);
+}
+
+const Settings& VecDB::settings() const { return impl_->cfg; }
 
 Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrValue> attrs) {
   Impl& d = *impl_;
@@ -416,12 +478,13 @@ Status VecDB::Insert(VecId id, std::span<const float> vec, std::span<const AttrV
   rec.lsn = d.last_lsn + 1;
   rec.id = id;
   rec.vec.assign(vec.begin(), vec.end());
+  if (d.cfg.normalized) Normalize(&rec.vec);
   rec.attrs.assign(attrs.begin(), attrs.end());
   // WAL append + sync with no state lock held: readers are never stalled by an fsync.
   if (Status s = d.Log(rec); !s.ok()) return s;
   // The record is in the WAL: a failure to apply it is fatal for this process (reopen replays it).
   auto xl = d.WriteLock();
-  if (Status s = d.ApplyInsert(id, vec.data(), attrs); !s.ok()) {
+  if (Status s = d.ApplyInsert(id, rec.vec.data(), attrs); !s.ok()) {
     d.SetPoison(s);
     return s;
   }
@@ -453,8 +516,15 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
   Impl& d = *impl_;
   auto lock = d.ReadLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
-  if (q.size() != d.opts.dim) return Status::InvalidArgument("query size != dim");
+  if (q.size() != d.cfg.dim) return Status::InvalidArgument("query size != dim");
   if (!UsableVector(q)) return Status::InvalidArgument(std::string("query ") + kBadVector);
+
+  std::vector<float> unit;
+  if (d.cfg.normalized) {
+    unit.assign(q.begin(), q.end());
+    Normalize(&unit);
+    q = unit;
+  }
 
   std::vector<std::pair<VecId, float>> out;
   if (d.live.isEmpty() || k == 0) return out;  // everything is a tombstone: nothing to return
@@ -503,9 +573,8 @@ Status VecDB::Checkpoint() {
   // (3) New segment at last_lsn + 1 (Create: header Sync, SyncDir). Skipped if the open segment
   //     has no records yet (same file name). A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
-    auto w =
-        WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1), d.opts.dim,
-                          d.last_lsn + 1, d.opts.sync, d.metric_tag(), d.schema_tag());
+    auto w = WalWriter::Create(d.env, d.dir + "/" + wal_segment_name(d.last_lsn + 1), d.cfg.dim,
+                               d.last_lsn + 1, d.sync, d.metric_tag(), d.schema_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();
@@ -535,9 +604,9 @@ Status VecDB::Compact() {
   }
   // (2) Build the new state off to the side; the old state stays untouched until it succeeds.
   auto nindex = std::make_unique<HnswIndex>(
-      d.opts.dim, d.opts.hnsw, d.dist,
+      d.cfg.dim, d.cfg.hnsw, d.dist,
       std::max<size_t>(1024, static_cast<size_t>(d.live.cardinality())));
-  auto nmeta = std::make_unique<MetadataStore>(d.opts.schema);
+  auto nmeta = std::make_unique<MetadataStore>(d.cfg.schema);
   std::vector<VecId> n2i;
   std::unordered_map<VecId, NodeId> i2n;
   roaring::Roaring nlive;
@@ -547,7 +616,7 @@ Status VecDB::Compact() {
     const NodeId n = nindex->insert(d.index->vector(old));
     if (n != n2i.size()) return Status::Corruption("compaction: node id out of sync");
     attrs.clear();
-    for (size_t i = 0; i < d.opts.schema.attrs.size(); ++i)
+    for (size_t i = 0; i < d.cfg.schema.attrs.size(); ++i)
       if (const auto a = static_cast<AttrId>(i); d.meta->has(old, a))
         attrs.push_back({a, d.meta->get(old, a)});
     nmeta->put(n, attrs);
@@ -571,9 +640,8 @@ Status VecDB::Compact() {
   }
   // (4) WAL rotation, as in Checkpoint. A failure leaves the WAL state uncertain: poison.
   if (d.wal_first_lsn != d.last_lsn + 1) {
-    auto w =
-        WalWriter::Create(d.env, d.opts.dir + "/" + wal_segment_name(d.last_lsn + 1), d.opts.dim,
-                          d.last_lsn + 1, d.opts.sync, d.metric_tag(), d.schema_tag());
+    auto w = WalWriter::Create(d.env, d.dir + "/" + wal_segment_name(d.last_lsn + 1), d.cfg.dim,
+                               d.last_lsn + 1, d.sync, d.metric_tag(), d.schema_tag());
     if (is_error(w)) {
       d.SetPoison(std::get<Status>(w));
       return d.GetPoison();

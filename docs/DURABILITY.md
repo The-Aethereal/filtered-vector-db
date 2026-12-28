@@ -99,6 +99,9 @@ while reading does not rename.
 
 ## 5. Recovery algorithm (`Impl::Recover`)
 
+0. Read the settings (`vecdb.meta`, else the newest readable snapshot) and compare them with what the
+   caller passed ([settings_format.md](settings_format.md)). After a successful recovery the file is written if it
+   was missing: synced, renamed and directory-synced before the new WAL segment exists.
 1. List the directory; collect `snap-*.bin`, sort newest first.
 2. For each snapshot: reset memory, load it (checks dim, metric, attribute names, node count, live bitmap,
    LSN in header equals LSN in db meta). On failure: log, rename to `.bad` (unless I/O error), try
@@ -128,9 +131,9 @@ while reading does not rename.
   `src/storage/posix_env.cc` issues `F_FULLFSYNC` first on Apple platforms, but that path has never
   been tested on a Mac with a power cut, and drives may still ignore it. WSL2 / Linux ext4 are the
   tested targets, and even there nothing was tested with a real power cut.
-* Multi-process access to one directory (no lock file guarantee beyond a single `VecDB`).
+* Two `VecDB` objects or processes on one directory: the second `Open` fails (`LOCK`, `flock`). `flock` is not
+  reliable on network file systems.
 * Durability of un-checkpointed bulk builds, and of `EveryN`/`None` acks under power loss (section 1).
-* Anything about `Compact` (not implemented).
 
 ## 7. Test evidence
 

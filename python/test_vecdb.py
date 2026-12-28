@@ -31,6 +31,24 @@ class VecDBTest(unittest.TestCase):
             with vecdb.VecDB(d, DIM, ["parity"], sync="none") as db:
                 self.assertEqual(db.search([10.2, 0, 0, 0], 1)[0][0], 11)
 
+    def test_open_existing(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(vecdb.VecDBError):
+                vecdb.VecDB(d)  # no database there
+            with vecdb.VecDB(d, DIM, ["year", "cat"], metric="cosine", sync="none") as db:
+                db.insert(1, [1, 2, 0, 0], {"year": 2020})
+                db.insert(2, [2, 1, 0, 0], {"year": 2021})
+                hits = db.search([1, 1.9, 0, 0], 2)
+            with vecdb.VecDB(d) as db:
+                self.assertEqual((db.dim, db.attrs, db.metric), (DIM, ["year", "cat"], "cosine"))
+                self.assertEqual(db.settings["M"], 16)
+                self.assertEqual(db.search([1, 1.9, 0, 0], 2), hits)
+                self.assertEqual(db.search([1, 0, 0, 0], 5, filter="year = 2021")[0][0], 2)
+            for bad in ({"dim": 5}, {"dim": DIM, "metric": "l2"}, {"dim": DIM, "attrs": ["cat"]},
+                        {"metric": "cosine"}, {"sync": "sometimes"}):
+                with self.assertRaises(vecdb.VecDBError):
+                    vecdb.VecDB(d, **bad)
+
     def test_errors(self):
         with tempfile.TemporaryDirectory() as d:
             with vecdb.VecDB(d, DIM, ["a"], sync="none") as db:

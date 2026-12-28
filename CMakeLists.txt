@@ -38,6 +38,7 @@ add_library(vecdb_core
   src/storage/posix_env.cc
   src/storage/recording_env.cc
   src/storage/fault_env.cc
+  src/db/settings.cc
   src/db/db.cc
 )
 target_include_directories(vecdb_core
@@ -87,6 +88,7 @@ if(VECDB_BUILD_TESTS)
     tests/unit/test_powerloss.cc
     tests/unit/test_c_api.cc
     src/db/c_api.cc  # also built into libvecdb_c.so; compiled here so the test can link it
+    tests/unit/test_settings.cc
     tests/unit/test_db_hardening.cc
     tests/unit/test_input_validation.cc
     tests/unit/test_recall_check.cc

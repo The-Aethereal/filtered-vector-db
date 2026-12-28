@@ -18,6 +18,8 @@
         db.remove(1)
         db.checkpoint()
 
+- To open an existing database, give only its path: `vecdb.VecDB("/tmp/db")`. `db.dim`, `db.attrs`, `db.metric` and
+  `db.settings` then hold the values it was created with. If you do pass `dim`, the metric and attributes must match.
 - metric: `l2`, `ip`, `cosine`. sync: `every_record`, `every_n`, `none`.
 - strategy: `pre`, `post`, `strict`, `permissive`, `auto`.
 - filter: `None`/`""` or an expression with `=`, `IN [..]`, `BETWEEN .. AND ..`, `AND`, `OR`, `NOT` and parentheses,
