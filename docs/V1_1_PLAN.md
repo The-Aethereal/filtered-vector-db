@@ -44,7 +44,7 @@ Stage 4, bug hunt
 - [x] `docs/BUG_HUNT.md`: API, CLI, C, Python, site; kill, full disk, double open, search against exact scan
 
 Stage 5, competitors
-- [ ] `docs/COMPETITOR_REVIEWS.md` · one pull request per shared complaint · section on the site
+- [x] `docs/COMPETITOR_REVIEWS.md` · one pull request per shared complaint · section on the site
 
 Stage 6, 10x and engine
 - [x] profile the path a user waits for (F12), then the engine: 8.8 s -> 4.8 ms per question
