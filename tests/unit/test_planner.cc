@@ -53,6 +53,20 @@ TEST(Planner, V2MatchesTheDay13Winners) {
   EXPECT_EQ(p.Plan(50050, n, 10, 100, 1.0).strategy, Strategy::Post);
 }
 
+// On overlapping clusters strict traversal lost up to 40 % of the results when matches were only as
+// dense near the query as anywhere else (tools/bench_planner.cc).
+TEST(Planner, StrictNeedsMatchesDenserNearTheQuery) {
+  const Planner p(25.0);
+  const auto plan = [&](double s, double local) {
+    return p.Plan(static_cast<size_t>(s * 60000), 60000, 10, 100, local).strategy;
+  };
+  EXPECT_EQ(plan(0.2, 0.9), Strategy::TraverseStrict);
+  EXPECT_EQ(plan(0.2, 0.22), Strategy::Post);  // as dense as everywhere; cheaper than a scan
+  EXPECT_EQ(plan(0.2, 0.35), Strategy::Post);
+  EXPECT_EQ(plan(0.1, 0.17), Strategy::Pre);  // here the scan is the cheaper one
+  EXPECT_EQ(plan(0.2, 0.01), Strategy::Pre);  // nothing near the query passes
+}
+
 TEST(Planner, NeverReturnsAuto) {
   const Planner p(16.0);
   for (size_t card : {0u, 1u, 10u, 100u, 1000u, 5000u, 50000u, 100000u})
