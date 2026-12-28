@@ -202,6 +202,34 @@ TEST(FilterStrategies, PermissiveStopsAtBudgetAndFallbackFillsResults) {
 // Strict traversal falls apart on random filters below roughly s ~ 1/mean-degree (measured here:
 // recall ~0.35 at s = 10%, independent of ef), so its recall bar is checked at s = 30%.
 // Permissive traversal has to hold at s = 10%.
+// Two filters that each pass 20 % of the nodes: the nearest ones to the query, and the farthest.
+// Only the probe around the query can tell them apart.
+TEST(FilterStrategies, AutoLooksAroundTheQuery) {
+  const size_t card = kN / 5, ef = 16;
+  BruteForce bf(fx().data.data(), kN, kDim, kL2);
+  for (size_t qi = 0; qi < 5; ++qi) {
+    const float* q = fx().q(qi);
+    const auto by_distance = bf.search(q, kN, [](NodeId) { return true; });
+    ASSERT_EQ(by_distance.size(), kN);
+    roaring::Roaring near, far;
+    for (size_t i = 0; i < card; ++i) {
+      near.add(by_distance[i].id);
+      far.add(by_distance[kN - 1 - i].id);
+    }
+    PlanDecision plan;
+    SearchStats st;
+    auto got = search_filtered(Strategy::Auto, *fx().idx, q, kK, ef, near, &st, 2.0, 0, &plan);
+    EXPECT_EQ(plan.strategy, Strategy::TraverseStrict) << plan.reason;
+    EXPECT_GE(recall(got, brute(near, q)), 0.8);
+
+    st = {};
+    got = search_filtered(Strategy::Auto, *fx().idx, q, kK, ef, far, &st, 2.0, 0, &plan);
+    EXPECT_EQ(plan.strategy, Strategy::Pre) << plan.reason;
+    EXPECT_EQ(recall(got, brute(far, q)), 1.0);
+    EXPECT_GT(st.dist_comps, card);  // the way to the query's neighbourhood is counted too
+  }
+}
+
 TEST(FilterStrategies, TraversalNeverReturnsFailingNodesAndRecall) {
   auto pred_of = [](const roaring::Roaring& S) {
     return [&S](NodeId id) { return S.contains(id); };

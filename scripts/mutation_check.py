@@ -35,6 +35,7 @@ MUTANTS = [
     ("a permissive search ignores its budget", "src/index/hnsw.h", "if (st->dist_comps >= max_dist_comps) {", "if (false) {"),
     ("no fallback when a strategy finds too few", "src/query/strategies.cc", "if (out.size() < want) {", "if (false) {"),
     ("the planner uses strict without local density", "src/query/planner.cc", "local_s >= cfg_.strict_min_ratio * p.s", "true"),
+    ("the planner ignores what is around the query", "src/query/strategies.cc", "if (lp.checked > 0) local_s = lp.local_s;", ""),
     ("rows without the attribute match a range from 0", "src/meta/filter_eval.cc", "std::max(q.lo, 1u)", "q.lo"),
     ("deleting forgets one attribute", "src/meta/metadata_store.cc", "for (size_t a = 0; a < inverted_.size(); ++a) {\n    if (id >=", "for (size_t a = 1; a < inverted_.size(); ++a) {\n    if (id >="),
     ("a NaN vector is accepted", "src/db/db.cc", "return std::isfinite(s);", "return true;"),
