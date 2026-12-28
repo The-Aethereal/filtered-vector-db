@@ -1,17 +1,17 @@
-// Query planner v2 (Days 14–15), calibrated on the Day 13 SIFT100k sweep (results/day13). Inputs:
-// |S| (exact, from the bitmap), n, the mean level-0 degree d, and optionally local_s, the passing
-// share near the query from the zero-DC local probe (query/local_probe.h). Rules, in order:
-//   |S| <= max(k, ef*d)                       -> Pre   (a graph walk costs ~ef*d DCs anyway)
-//   s >= post_min_s (search_filtered skips the probe here; Post falls back to Pre if starved)
-//                                              -> Post  (most neighbours pass)
-//   local_s < anti_ratio * s   (anti-corr.)    -> Pre   (the graph near q has no passing nodes)
-//   s_eff * d >= strict_min_sd                 -> TraverseStrict (s_eff = local_s if probed, else
-//   s) |S| <= pre_scan_factor * ef * d            -> Pre   (a sequential scan is ~3.5x cheaper per
-//                                                        vector than random graph DCs)
-//   s >= post_fallback_s                       -> Post
-//   otherwise                                  -> TraversePermissive, budget |S|/2, Pre fallback
-// Measured why (SIFT100k, ef=100, d=19.75): v1 (global s only) chose permissive at indep s=10%
-// (3.9x slower than Pre), corr s=1% (2.5x) and anti s=1–10% (8–10x).
+// Query planner. Inputs: |S| (exact, from the bitmap), n, the mean level-0 degree d, and optionally
+// local_s, the passing share near the query from the zero-DC local probe (query/local_probe.h).
+// With walk = ef * d, the distance computations (DCs) of a graph search. Rules, in order:
+//   |S| <= max(k, walk)                              -> Pre: a graph walk costs that much anyway
+//   s >= 0.3                                         -> Post: most neighbours pass
+//   local_s < s / 4                                  -> Pre: nothing passes near the query
+//   local_s * d >= 4 and local_s >= 2 s              -> Strict: matches are dense near the query
+//   s >= 0.15 and |S| > 3.5 x the DCs of Post        -> Post
+//   |S| <= 6 walk                                    -> Pre
+//   otherwise                                        -> Permissive, budget |S| / 2, then Pre
+// A scan reads vectors in order, so it is about 3.5x cheaper per vector than a graph search.
+// History: v1 knew only s and was up to 10.6x slower than the best strategy on SIFT100k; v2 added
+// the probe (results/day13); v3 (1.1) asks for density before Strict, which lost recall on
+// overlapping clusters, and weighs Post against a scan (tools/bench_planner.cc).
 #pragma once
 
 #include <cstddef>
@@ -32,12 +32,14 @@ struct PlanDecision {
 };
 
 struct PlannerConfig {
-  double post_min_s = 0.3;       // Post when s >= this (and the neighbourhood agrees)
-  double anti_ratio = 0.25;      // local_s < anti_ratio * s => anti-correlated => Pre
-  double strict_min_sd = 4.0;    // Strict when s_eff * mean_degree >= this
-  double pre_scan_factor = 6.0;  // Pre when |S| <= pre_scan_factor * ef * mean_degree
-  double post_fallback_s = 0.2;  // below strict: Post when s >= this, else Permissive
-  double alpha = 2.0;            // Post over-fetch factor (matches search_filtered)
+  double post_min_s = 0.3;        // Post when s >= this (and the neighbourhood agrees)
+  double anti_ratio = 0.25;       // local_s < anti_ratio * s => anti-correlated => Pre
+  double strict_min_sd = 4.0;     // Strict when s_eff * mean_degree >= this
+  double strict_min_ratio = 2.0;  // ... and, if probed, local_s >= this * s: denser near q
+  double pre_scan_factor = 6.0;   // Pre when |S| <= pre_scan_factor * ef * mean_degree
+  double post_fallback_s = 0.15;  // Post when s >= this and it costs less than a scan
+  double scan_speedup = 3.5;      // a scan's vectors per second over a graph search's
+  double alpha = 2.0;             // Post over-fetch factor (matches search_filtered)
 };
 
 class Planner {
