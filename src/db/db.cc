@@ -512,7 +512,8 @@ Status VecDB::Remove(VecId id) {
 
 Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float> q, size_t k,
                                                            const FilterExpr& filter,
-                                                           Strategy strategy, SearchStats* stats) {
+                                                           Strategy strategy, SearchStats* stats,
+                                                           size_t ef) {
   Impl& d = *impl_;
   auto lock = d.ReadLock();
   if (Status p = d.GetPoison(); !p.ok()) return p;
@@ -532,15 +533,27 @@ Result<std::vector<std::pair<VecId, float>>> VecDB::Search(std::span<const float
     out.reserve(nbs.size());
     for (const Neighbor& nb : nbs) out.emplace_back(d.node_to_id[nb.id], nb.dist);
   };
-  const size_t ef = std::max<size_t>(k, 100);
+  ef = std::max(k, ef == 0 ? kDefaultEf : ef);
   // Explicit strategies are honoured; Auto goes through the planner (exact |S|/n, mean degree).
   if (std::holds_alternative<True>(filter)) {
+    if (stats) stats->passing = d.live.cardinality();
     emit(search_filtered(strategy, *d.index, q.data(), k, ef, d.live, stats));
   } else {
     const roaring::Roaring allowed = d.meta->eval(filter, d.live);  // already restricted to live
+    if (stats) stats->passing = allowed.cardinality();
     emit(search_filtered(strategy, *d.index, q.data(), k, ef, allowed, stats));
   }
   return out;
+}
+
+Result<std::vector<float>> VecDB::GetVector(VecId id) const {
+  const Impl& d = *impl_;
+  auto lock = d.ReadLock();
+  if (Status p = d.GetPoison(); !p.ok()) return p;
+  const auto it = d.id_to_node.find(id);
+  if (it == d.id_to_node.end()) return Status::NotFound("id not live");
+  const float* v = d.index->vector(it->second);
+  return std::vector<float>(v, v + d.cfg.dim);
 }
 
 DbStats VecDB::stats() const {

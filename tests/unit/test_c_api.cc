@@ -88,6 +88,42 @@ TEST(CApi, OpenExistingNeedsOnlyTheDirectory) {
   vecdb_close(h);
 }
 
+TEST(CApi, SearchStatsEfAndVectors) {
+  const std::string dir = TempDir("stats");
+  const char* names[] = {"parity"};
+  vecdb_handle* h = vecdb_open(dir.c_str(), kDim, 1, names, VECDB_METRIC_L2, VECDB_SYNC_NONE);
+  ASSERT_NE(h, nullptr) << vecdb_last_error();
+  InsertAll(h);
+  ASSERT_EQ(vecdb_remove(h, 4), 0);
+  const float q[kDim] = {10.2f, 0.f, 0.f, 0.f};
+  uint64_t ids[3];
+  float d[3];
+  vecdb_search_stats st;
+  for (int s = VECDB_STRATEGY_PRE; s <= VECDB_STRATEGY_PERMISSIVE; ++s) {
+    ASSERT_EQ(vecdb_search_ex(h, q, 3, "parity = 0", s, 20, ids, d, &st), 3) << vecdb_last_error();
+    EXPECT_EQ(st.strategy, s);
+    EXPECT_EQ(st.passing, 24u);
+    EXPECT_GT(st.dist_comps, 0u);
+    EXPECT_GE(st.ms, 0.0);
+  }
+  ASSERT_EQ(vecdb_search_ex(h, q, 3, "parity = 7", VECDB_STRATEGY_AUTO, 0, ids, d, &st), 0);
+  EXPECT_EQ(st.strategy, VECDB_STRATEGY_AUTO);  // nothing ran
+  EXPECT_EQ(st.passing, 0u);
+  EXPECT_EQ(vecdb_search_ex(h, q, 3, nullptr, VECDB_STRATEGY_AUTO, 0, ids, d, nullptr), 3);
+  EXPECT_EQ(vecdb_search_ex(h, q, UINT32_MAX, nullptr, VECDB_STRATEGY_AUTO, 0, ids, d, &st), -1);
+  float v[kDim];
+  ASSERT_EQ(vecdb_get_vector(h, 9, v), 0);
+  EXPECT_EQ(v[0], 9.f);
+  EXPECT_NE(vecdb_get_vector(h, 4, v), 0);  // deleted
+  vecdb_stats s;
+  ASSERT_EQ(vecdb_get_stats(h, &s), 0);
+  EXPECT_EQ(s.live, 49u);
+  EXPECT_EQ(s.deleted, 1u);
+  EXPECT_NE(vecdb_get_stats(nullptr, &s), 0);
+  EXPECT_NE(vecdb_get_vector(nullptr, 1, v), 0);
+  vecdb_close(h);
+}
+
 TEST(CApi, CompoundFilters) {
   const std::string dir = TempDir("filters");
   const char* names[] = {"parity"};

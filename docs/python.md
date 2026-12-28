@@ -22,6 +22,9 @@
   `db.settings` then hold the values it was created with. If you do pass `dim`, the metric and attributes must match.
 - metric: `l2`, `ip`, `cosine`. sync: `every_record`, `every_n`, `none`.
 - strategy: `pre`, `post`, `strict`, `permissive`, `auto`.
+- `ef`: how many candidates a graph search keeps (default `max(k, 100)`); more is slower and more accurate.
+- `db.search_with_stats(...)` returns `(hits, stats)`: the strategy that ran, distances computed, how many vectors pass
+  the filter, time in ms. `db.stats()` gives live and deleted counts, `db.get_vector(id)` a stored vector.
 - filter: `None`/`""` or an expression with `=`, `IN [..]`, `BETWEEN .. AND ..`, `AND`, `OR`, `NOT` and parentheses,
   e.g. `"year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"` (the same language as the CLI).
 - attributes: a dict in any order; values are integers in 0..4294967295, anything else raises `VecDBError`.

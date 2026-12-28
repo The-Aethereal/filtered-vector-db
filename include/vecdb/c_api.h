@@ -60,6 +60,30 @@ int vecdb_remove(vecdb_handle* h, uint64_t id);
 int vecdb_search(vecdb_handle* h, const float* q, uint32_t k, const char* filter, int strategy,
                  uint64_t* out_ids, float* out_dists);
 
+// What one search did.
+typedef struct vecdb_search_stats {
+  int strategy;         // the VECDB_STRATEGY_* that ran; AUTO if nothing ran (no vector passes)
+  int fallback;         // 1: that strategy came up short and an exact scan produced the results
+  uint64_t dist_comps;  // distances computed
+  uint64_t hops;        // graph nodes expanded
+  uint64_t visited;     // graph nodes looked at
+  uint64_t passing;     // vectors that pass the filter, exact
+  double ms;            // time inside the engine, filter included
+} vecdb_search_stats;
+// vecdb_search with more control. ef: candidates kept by a graph search, 0 = max(k, 100); more is
+// slower and more accurate. stats may be NULL.
+int vecdb_search_ex(vecdb_handle* h, const float* q, uint32_t k, const char* filter, int strategy,
+                    uint32_t ef, uint64_t* out_ids, float* out_dists, vecdb_search_stats* stats);
+
+// Copies the stored vector of id (dim floats) to out. Nonzero if the id does not exist.
+int vecdb_get_vector(vecdb_handle* h, uint64_t id, float* out);
+
+typedef struct vecdb_stats {
+  uint64_t live;     // vectors that can be found
+  uint64_t deleted;  // deleted vectors still in the index until a compaction
+} vecdb_stats;
+int vecdb_get_stats(vecdb_handle* h, vecdb_stats* out);  // 0 on success
+
 int vecdb_checkpoint(vecdb_handle* h);
 void vecdb_close(vecdb_handle* h);  // NULL is a no-op
 

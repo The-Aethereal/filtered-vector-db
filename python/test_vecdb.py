@@ -49,6 +49,49 @@ class VecDBTest(unittest.TestCase):
                 with self.assertRaises(vecdb.VecDBError):
                     vecdb.VecDB(d, **bad)
 
+    def test_search_stats_ef_and_vectors(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["parity"], sync="none") as db:
+                self.assertEqual(db.search_with_stats(vec(1), 3)[1]["strategy"], None)  # empty
+                for i in range(600):
+                    db.insert(i, [i, i % 7, i % 11, 1], {"parity": i % 2})
+                db.remove(0)
+                self.assertEqual(db.stats(), {"live": 599, "deleted": 1})
+                for name in ("pre", "post", "strict", "permissive"):
+                    hits, st = db.search_with_stats([300, 0, 0, 0], 5, "parity = 1", name)
+                    self.assertEqual((st["strategy"], st["passing"], len(hits)), (name, 300, 5))
+                    self.assertGreater(st["dist_comps"], 0)
+                    self.assertGreater(st["ms"], 0)
+                self.assertEqual(db.search_with_stats(vec(1), 5, "parity = 9")[1]["passing"], 0)
+                low = db.search_with_stats(vec(300), 5, strategy="post", ef=5)[1]["dist_comps"]
+                high = db.search_with_stats(vec(300), 5, strategy="post", ef=400)[1]["dist_comps"]
+                self.assertLess(low, high)
+                self.assertEqual(db.get_vector(8), [8, 1, 8, 1])
+                with self.assertRaises(vecdb.VecDBError):
+                    db.get_vector(0)
+
+    def test_huge_k_allocates_only_what_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, sync="none") as db:
+                for i in range(20):
+                    db.insert(i, vec(i))
+                import resource
+                before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+                self.assertEqual(len(db.search(vec(1), 2**31 - 1)), 20)
+                self.assertLess(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before, 50_000)  # KiB
+                with self.assertRaises(vecdb.VecDBError):
+                    db.search(vec(1), 2**31)
+
+    def test_closed_database_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = vecdb.VecDB(d, DIM, sync="none")
+            db.close()
+            db.close()
+            for call in (lambda: db.search(vec(1)), lambda: db.insert(1, vec(1)), lambda: db.remove(1),
+                         db.checkpoint, db.stats, lambda: db.get_vector(1)):
+                with self.assertRaises(vecdb.VecDBError):
+                    call()
+
     def test_errors(self):
         with tempfile.TemporaryDirectory() as d:
             with vecdb.VecDB(d, DIM, ["a"], sync="none") as db:

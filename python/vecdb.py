@@ -13,6 +13,7 @@ SYNC_EVERY_RECORD, SYNC_EVERY_N, SYNC_NONE = 0, 1, 2
 PRE, POST, STRICT, PERMISSIVE, AUTO = 0, 1, 2, 3, 4
 
 _STRATEGIES = {"pre": PRE, "post": POST, "strict": STRICT, "permissive": PERMISSIVE, "auto": AUTO}
+_STRATEGY_NAMES = {v: k for k, v in _STRATEGIES.items()}
 _METRICS = {"l2": L2, "ip": INNER_PRODUCT, "cosine": COSINE}
 _SYNCS = {"every_record": SYNC_EVERY_RECORD, "every_n": SYNC_EVERY_N, "none": SYNC_NONE}
 
@@ -42,6 +43,16 @@ class _Settings(ctypes.Structure):
                 ("normalized", ctypes.c_int)]
 
 
+class _SearchStats(ctypes.Structure):
+    _fields_ = [("strategy", ctypes.c_int), ("fallback", ctypes.c_int), ("dist_comps", ctypes.c_uint64),
+                ("hops", ctypes.c_uint64), ("visited", ctypes.c_uint64), ("passing", ctypes.c_uint64),
+                ("ms", ctypes.c_double)]
+
+
+class _Stats(ctypes.Structure):
+    _fields_ = [("live", ctypes.c_uint64), ("deleted", ctypes.c_uint64)]
+
+
 def _load():
     global _lib
     if _lib is not None:
@@ -65,6 +76,14 @@ def _load():
     lib.vecdb_search.restype = ctypes.c_int
     lib.vecdb_search.argtypes = [c_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p,
                                  ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
+    lib.vecdb_search_ex.restype = ctypes.c_int
+    lib.vecdb_search_ex.argtypes = [c_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_char_p, ctypes.c_int,
+                                    ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p,
+                                    ctypes.POINTER(_SearchStats)]
+    lib.vecdb_get_vector.restype = ctypes.c_int
+    lib.vecdb_get_vector.argtypes = [c_p, ctypes.c_uint64, ctypes.c_void_p]
+    lib.vecdb_get_stats.restype = ctypes.c_int
+    lib.vecdb_get_stats.argtypes = [c_p, ctypes.POINTER(_Stats)]
     lib.vecdb_checkpoint.restype = ctypes.c_int
     lib.vecdb_checkpoint.argtypes = [c_p]
     lib.vecdb_close.restype = None
@@ -162,35 +181,64 @@ class VecDB:
         ids_b = (ctypes.c_uint16 * max(1, n))(*ids)
         vals_b = (ctypes.c_uint32 * max(1, n))(*vals)
         keep, ptr = _float_buf(vec, self.dim)
-        rc = _load().vecdb_insert(self._h, id, ptr, n, ctypes.addressof(ids_b),
+        rc = _load().vecdb_insert(self._handle(), id, ptr, n, ctypes.addressof(ids_b),
                                   ctypes.addressof(vals_b))
         del keep
         if rc != 0:
             raise _err("insert")
 
     def remove(self, id):
-        if _load().vecdb_remove(self._h, _uint(id, 64, "id")) != 0:
+        if _load().vecdb_remove(self._handle(), _uint(id, 64, "id")) != 0:
             raise _err("remove")
 
-    def search(self, q, k=10, filter=None, strategy="auto"):
+    def search(self, q, k=10, filter=None, strategy="auto", ef=0):
         """Returns [(id, distance), ...] nearest first.
 
-        filter: None, or e.g. "year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]"."""
-        k = _uint(k, 31, "k")
+        filter: None, or e.g. "year BETWEEN 2020 AND 2023 AND NOT category IN [1, 2]".
+        ef: candidates a graph search keeps; 0 = max(k, 100), more is slower and more accurate."""
+        return self.search_with_stats(q, k, filter, strategy, ef)[0]
+
+    def search_with_stats(self, q, k=10, filter=None, strategy="auto", ef=0):
+        """search(), plus a dict of what it did: strategy (the one that ran, None if no vector passes the
+        filter), fallback, dist_comps, hops, visited, passing, ms."""
+        k = min(_uint(k, 31, "k"), self.stats()["live"])  # sizes the buffers: never more than there is
         st = _choice(strategy, _STRATEGIES, "strategy")
         ids = (ctypes.c_uint64 * max(1, k))()
         dists = (ctypes.c_float * max(1, k))()
         keep, ptr = _float_buf(q, self.dim)
         f = filter.encode() if filter else None
-        n = _load().vecdb_search(self._h, ptr, k, f, st, ctypes.addressof(ids),
-                                 ctypes.addressof(dists))
+        out = _SearchStats()
+        n = _load().vecdb_search_ex(self._handle(), ptr, k, f, st, _uint(ef, 32, "ef"),
+                                    ctypes.addressof(ids), ctypes.addressof(dists), ctypes.byref(out))
         del keep
         if n < 0:
             raise _err("search")
-        return [(ids[i], dists[i]) for i in range(n)]
+        stats = {name: getattr(out, name) for name, _ in _SearchStats._fields_}
+        stats["fallback"] = bool(out.fallback)
+        stats["strategy"] = _STRATEGY_NAMES[out.strategy] if out.strategy != AUTO else None
+        return [(ids[i], dists[i]) for i in range(n)], stats
+
+    def get_vector(self, id):
+        """The stored vector of an id, as a list of floats. Raises VecDBError if there is none."""
+        buf = (ctypes.c_float * self.dim)()
+        if _load().vecdb_get_vector(self._handle(), _uint(id, 64, "id"), ctypes.addressof(buf)) != 0:
+            raise _err("get_vector")
+        return list(buf)
+
+    def stats(self):
+        """{"live": vectors that can be found, "deleted": removed ones still in the index}."""
+        out = _Stats()
+        if _load().vecdb_get_stats(self._handle(), ctypes.byref(out)) != 0:
+            raise _err("stats")
+        return {"live": out.live, "deleted": out.deleted}
+
+    def _handle(self):
+        if not self._h:
+            raise VecDBError("the database is closed")
+        return self._h
 
     def checkpoint(self):
-        if _load().vecdb_checkpoint(self._h) != 0:
+        if _load().vecdb_checkpoint(self._handle()) != 0:
             raise _err("checkpoint")
 
     def close(self):
