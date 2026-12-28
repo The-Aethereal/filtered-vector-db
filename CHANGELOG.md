@@ -12,6 +12,10 @@ the full history.
 
 ## [Unreleased]
 
+## [1.1.0] - not tagged yet
+
+Databases made by 1.0.x open as before and give the same results.
+
 ### Fixed
 
 - **A database made by one tool opens in every other.** The engine stores the dimension, metric, attribute names
@@ -23,10 +27,8 @@ the full history.
 - Empty and repeated attribute names are refused when a database is created. Old databases that have them still open.
 - `vecdb --help` and `--version` work, and usage errors point to them. `--dim`, `--M` and `--efc` values above
   4294967295 are refused instead of wrapping around, and `--attr` can be given in any order.
-
 - **A huge `k` in Python no longer allocates memory for results that cannot exist.** Any call on a closed `VecDB` raises
   `VecDBError` instead of passing a null handle.
-
 - **A NUL character no longer cuts a filter or an attribute name short in Python**, and a filter that is not text is refused
   instead of ignored. Wrong argument types raise `VecDBError` with an explanation.
 - **A fresh clone builds without Git access to GitHub.** Dependencies are small downloads with checksums (1.6 MB for CRoaring instead of
@@ -44,7 +46,7 @@ the full history.
 - The site finds exact titles, names and arXiv numbers, not only similar meaning.
 - **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare
   the four strategies on the same question, reading list and daily set in the browser. Read-only.
-- `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`.
+- `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`; `scripts/mutation_check.py` and `scripts/coverage.py`.
 - `ef` (search effort) per search, search statistics with the strategy that ran, live and deleted counts, and reading a
   stored vector back: in C++ (`VecDB::Search`, `GetVector`), C (`vecdb_search_ex`, `vecdb_get_stats`,
   `vecdb_get_vector`) and Python (`search_with_stats`, `stats`, `get_vector`). The CLI has `search --ef`.
@@ -66,6 +68,7 @@ the full history.
 
 - New cosine databases made by the CLI use the engine's cosine metric, so `vecdb search` prints `1 - cos` for them.
   CLI cosine databases from 1.0.x keep their results and their `-cos` distances, in every tool.
+- The test suite takes 27 s instead of 657 s with the same line coverage (`docs/TEST_PURGE.md`).
 - `paper_search` no longer writes `paper_search.cfg`; the engine stores the same settings.
 
 ## [1.0.1] - 2026-12-26

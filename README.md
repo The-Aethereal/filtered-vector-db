@@ -16,7 +16,7 @@ Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence.
 *One-minute terminal demo ([MP4](docs/demo.mp4)): real commands and output, only waiting time is shortened
 ([how it is recorded](scripts/record_demo.py)).*
 
-**At a glance:** ~5.5k lines of engine C++, ~6.4k lines of tests (230 tests), ~3.4k lines of tools;
+**At a glance:** ~6.1k lines of engine C++, ~8.0k lines of tests (232 C++ tests), ~4.0k lines of tools;
 dependencies are CRoaring (bitmaps) and GoogleTest/Google Benchmark only. Recall@10 0.9958 on SIFT100k
 (identical to hnswlib), 0.981 on SIFT1M; filtered search up to 152× brute force; 0 acknowledged
 writes lost across 500+ `kill -9` runs and 2,000 simulated power losses.
@@ -294,8 +294,8 @@ All ten filters: [results/arxiv/2026-12-26_d100k.md](results/arxiv/2026-12-26_d1
 
 ## Testing and reproducibility
 
-- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 230 unit/integration
-  tests. CI runs GCC and Clang × debug / ASan / release, a ThreadSanitizer subset for the
+- `scripts/check.sh [debug|asan|tsan|release]`: configure, build and run the 232 unit/integration
+  tests in under a minute. CI runs GCC and Clang × debug / ASan / release, a ThreadSanitizer subset for the
   concurrency tests, the Docker image with its demo, and a format check on every push.
 - Differential tests against brute force and Python ground truth; WAL and snapshot fuzzing;
   fault-injection filesystem (`FaultInjectionEnv`) for power-loss and failed-fsync cases.
