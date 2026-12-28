@@ -129,6 +129,11 @@ target_compile_definitions(bench_sync PRIVATE
 vecdb_set_warnings(bench_sync)
 vecdb_set_sanitizers(bench_sync)
 
+add_executable(bench_ops tools/bench_ops.cc)
+target_link_libraries(bench_ops PRIVATE vecdb_core Threads::Threads)
+vecdb_set_warnings(bench_ops)
+vecdb_set_sanitizers(bench_ops)
+
 add_executable(gate1 tools/gate1.cc)
 target_link_libraries(gate1 PRIVATE vecdb_core)
 vecdb_set_warnings(gate1)
