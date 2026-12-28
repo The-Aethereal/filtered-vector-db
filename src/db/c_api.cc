@@ -27,6 +27,10 @@ vecdb::Result<vecdb::FilterExpr> ParseFilterText(const vecdb_handle& h, const ch
   return vecdb::ParseFilter(text == nullptr ? "" : text, h.schema());  // empty text = no filter
 }
 
+static_assert(static_cast<int>(vecdb::Metric::L2) == VECDB_METRIC_L2 &&
+              static_cast<int>(vecdb::Metric::InnerProduct) == VECDB_METRIC_IP &&
+              static_cast<int>(vecdb::Metric::Cosine) == VECDB_METRIC_COSINE);
+
 bool ToSync(int sync, vecdb::SyncPolicy* out) {
   switch (sync) {
     case VECDB_SYNC_EVERY_RECORD:
@@ -41,6 +45,16 @@ bool ToSync(int sync, vecdb::SyncPolicy* out) {
     default:
       return false;
   }
+}
+
+// 0, or 1 with the message set.
+int Done(const vecdb::Status& s) {
+  if (!s.ok()) {
+    SetError(s);
+    return 1;
+  }
+  g_error.clear();
+  return 0;
 }
 
 vecdb_handle* OpenHandle(const vecdb::Options& o) {
@@ -61,39 +75,62 @@ extern "C" {
 
 vecdb_handle* vecdb_open(const char* dir, uint32_t dim, uint32_t n_attrs,
                          const char* const* attr_names, int metric, int sync) {
+  if (dim == 0) {
+    SetError("vecdb_open: dim must be > 0");
+    return nullptr;
+  }
+  vecdb_options o;
+  vecdb_options_init(&o);
+  o.dim = dim;
+  o.n_attrs = n_attrs;
+  o.attr_names = attr_names;
+  o.metric = metric;
+  o.sync = sync;
+  return vecdb_open_with(dir, &o);
+}
+
+void vecdb_options_init(vecdb_options* o) {
+  if (o == nullptr) return;
+  const vecdb::Options d;
+  *o = {};
+  o->metric = VECDB_METRIC_L2;
+  o->sync = VECDB_SYNC_EVERY_RECORD;
+  o->m = d.hnsw.M;
+  o->ef_construction = d.hnsw.ef_construction;
+  o->checkpoint_every = d.checkpoint_every;
+  o->compact_at = d.compact_at;
+}
+
+vecdb_handle* vecdb_open_with(const char* dir, const vecdb_options* in) {
   try {
-    if (dir == nullptr || dim == 0 || (n_attrs > 0 && attr_names == nullptr)) {
+    if (dir == nullptr || in == nullptr || (in->n_attrs > 0 && in->attr_names == nullptr)) {
       SetError("vecdb_open: invalid argument");
       return nullptr;
     }
     vecdb::Options o;
     o.dir = dir;
-    o.dim = dim;
-    for (uint32_t i = 0; i < n_attrs; ++i) {
-      if (attr_names[i] == nullptr) {
+    o.dim = in->dim;
+    for (uint32_t i = 0; i < in->n_attrs; ++i) {
+      if (in->attr_names[i] == nullptr) {
         SetError("vecdb_open: null attribute name");
         return nullptr;
       }
-      o.schema.attrs.emplace_back(attr_names[i]);
+      o.schema.attrs.emplace_back(in->attr_names[i]);
     }
-    switch (metric) {
-      case VECDB_METRIC_L2:
-        o.metric = vecdb::Metric::L2;
-        break;
-      case VECDB_METRIC_IP:
-        o.metric = vecdb::Metric::InnerProduct;
-        break;
-      case VECDB_METRIC_COSINE:
-        o.metric = vecdb::Metric::Cosine;
-        break;
-      default:
-        SetError("vecdb_open: bad metric");
-        return nullptr;
+    if (in->metric < VECDB_METRIC_L2 || in->metric > VECDB_METRIC_COSINE) {
+      SetError("vecdb_open: bad metric");
+      return nullptr;
     }
-    if (!ToSync(sync, &o.sync)) {
+    o.metric = static_cast<vecdb::Metric>(in->metric);
+    if (!ToSync(in->sync, &o.sync)) {
       SetError("vecdb_open: bad sync policy");
       return nullptr;
     }
+    o.hnsw.M = in->m;
+    o.hnsw.M0 = in->m > UINT32_MAX / 2 ? in->m : 2 * in->m;
+    o.hnsw.ef_construction = in->ef_construction;
+    o.checkpoint_every = in->checkpoint_every;
+    o.compact_at = in->compact_at;
     return OpenHandle(o);
   } catch (const std::exception& e) {
     SetError(std::string("vecdb_open: ") + e.what());
@@ -102,18 +139,10 @@ vecdb_handle* vecdb_open(const char* dir, uint32_t dim, uint32_t n_attrs,
 }
 
 vecdb_handle* vecdb_open_existing(const char* dir, int sync) {
-  try {
-    vecdb::Options o;
-    if (dir == nullptr || !ToSync(sync, &o.sync)) {
-      SetError("vecdb_open_existing: invalid argument");
-      return nullptr;
-    }
-    o.dir = dir;
-    return OpenHandle(o);
-  } catch (const std::exception& e) {
-    SetError(std::string("vecdb_open_existing: ") + e.what());
-    return nullptr;
-  }
+  vecdb_options o;
+  vecdb_options_init(&o);
+  o.sync = sync;
+  return vecdb_open_with(dir, &o);
 }
 
 int vecdb_get_settings(vecdb_handle* h, vecdb_settings* out) {
@@ -123,7 +152,7 @@ int vecdb_get_settings(vecdb_handle* h, vecdb_settings* out) {
   }
   const vecdb::Settings& s = h->db->settings();
   out->dim = s.dim;
-  out->metric = static_cast<int>(s.metric);  // same numbers as VECDB_METRIC_*
+  out->metric = static_cast<int>(s.metric);
   out->n_attrs = static_cast<uint32_t>(s.schema.attrs.size());
   out->m = s.hnsw.M;
   out->m0 = s.hnsw.M0;
@@ -157,6 +186,37 @@ int vecdb_insert(vecdb_handle* h, uint64_t id, const float* vec, uint32_t n_attr
     return 0;
   } catch (const std::exception& e) {
     SetError(std::string("vecdb_insert: ") + e.what());
+    return 1;
+  }
+}
+
+int vecdb_insert_batch(vecdb_handle* h, uint32_t n, const uint64_t* ids, const float* vecs,
+                       const uint32_t* attr_counts, const uint16_t* attr_ids,
+                       const uint32_t* values) {
+  try {
+    if (h == nullptr || (n > 0 && (ids == nullptr || vecs == nullptr))) {
+      SetError("vecdb_insert_batch: invalid argument");
+      return 1;
+    }
+    size_t total = 0;
+    if (attr_counts != nullptr)
+      for (uint32_t i = 0; i < n; ++i) total += attr_counts[i];
+    if (total > 0 && (attr_ids == nullptr || values == nullptr)) {
+      SetError("vecdb_insert_batch: invalid argument");
+      return 1;
+    }
+    std::vector<vecdb::AttrValue> attrs(total);
+    for (size_t i = 0; i < total; ++i) attrs[i] = {attr_ids[i], values[i]};
+    std::vector<vecdb::InsertItem> items(n);
+    const size_t dim = h->dim();
+    for (size_t i = 0, at = 0; i < n; ++i) {
+      const size_t k = attr_counts != nullptr ? attr_counts[i] : 0;
+      items[i] = {ids[i], std::span(vecs + i * dim, dim), std::span(attrs).subspan(at, k)};
+      at += k;
+    }
+    return Done(h->db->InsertBatch(items));
+  } catch (const std::exception& e) {
+    SetError(std::string("vecdb_insert_batch: ") + e.what());
     return 1;
   }
 }
@@ -271,26 +331,29 @@ int vecdb_get_stats(vecdb_handle* h, vecdb_stats* out) {
   const vecdb::DbStats s = h->db->stats();
   out->live = s.live;
   out->deleted = s.tombstones;
+  out->log_records = s.log_records;
+  out->maintenance_ok = s.maintenance.ok() ? 1 : 0;
   return 0;
 }
 
 int vecdb_checkpoint(vecdb_handle* h) {
   try {
-    if (h == nullptr) {
-      SetError("vecdb_checkpoint: null handle");
-      return 1;
-    }
-    const vecdb::Status s = h->db->Checkpoint();
-    if (!s.ok()) {
-      SetError(s);
-      return 1;
-    }
-    g_error.clear();
-    return 0;
+    if (h != nullptr) return Done(h->db->Checkpoint());
+    SetError("vecdb_checkpoint: null handle");
   } catch (const std::exception& e) {
     SetError(std::string("vecdb_checkpoint: ") + e.what());
-    return 1;
   }
+  return 1;
+}
+
+int vecdb_compact(vecdb_handle* h) {
+  try {
+    if (h != nullptr) return Done(h->db->Compact());
+    SetError("vecdb_compact: null handle");
+  } catch (const std::exception& e) {
+    SetError(std::string("vecdb_compact: ") + e.what());
+  }
+  return 1;
 }
 
 void vecdb_close(vecdb_handle* h) { delete h; }
