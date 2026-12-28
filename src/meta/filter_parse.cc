@@ -108,7 +108,10 @@ class Parser {
       cur_.text = s_.substr(start, pos_ - start);
       return Status::OK();
     }
-    return Err(cur_, std::string("unexpected character '") + c + "'");
+    size_t n = 1;  // a whole UTF-8 character, so that the message is valid text
+    while (pos_ + n < s_.size() && (static_cast<unsigned char>(s_[pos_ + n]) & 0xC0) == 0x80) ++n;
+    if (c == '\0') return Err(cur_, "unexpected NUL character");
+    return Err(cur_, "unexpected character '" + s_.substr(pos_, n) + "'");
   }
 
   Result<FilterExpr> ParseOr() {

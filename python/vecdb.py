@@ -109,10 +109,23 @@ def _uint(value, bits, what):
     return v
 
 
+def _text(value, what):
+    """value as UTF-8. C strings end at the first NUL, so a NUL would silently cut the text short."""
+    if not isinstance(value, str):
+        raise VecDBError("%s must be a string, got %r" % (what, value))
+    try:
+        b = value.encode()
+    except UnicodeEncodeError:
+        raise VecDBError("%s is not valid Unicode: %r" % (what, value)) from None
+    if b"\0" in b:
+        raise VecDBError("%s must not contain a NUL character" % what)
+    return b
+
+
 def _choice(value, names, what):
     """A name from `names`, or one of their numbers (as in the C API)."""
     v = names.get(value) if isinstance(value, str) else value
-    if v not in names.values():
+    if type(v) is not int or v not in names.values():
         raise VecDBError("%s must be one of %s, got %r" % (what, ", ".join(names), value))
     return v
 
@@ -150,8 +163,10 @@ class VecDB:
                 raise VecDBError("attrs and metric need dim; to open an existing database, give only its path")
             self._h = lib.vecdb_open_existing(os.fsencode(path), s)
         else:
-            attrs = list(attrs)
-            names = (ctypes.c_char_p * max(1, len(attrs)))(*[a.encode() for a in attrs])
+            if isinstance(attrs, (str, bytes)):
+                raise VecDBError("attrs must be a list of names, got %r" % (attrs,))
+            attrs = [_text(a, "attribute name") for a in attrs]
+            names = (ctypes.c_char_p * max(1, len(attrs)))(*attrs)
             self._h = lib.vecdb_open(os.fsencode(path), _uint(dim, 32, "dim"), len(attrs), names,
                                      _choice(metric, _METRICS, "metric"), s)
         if not self._h:
@@ -169,6 +184,8 @@ class VecDB:
         """attrs: dict attr-name-or-index -> uint32 value, in any order."""
         id = _uint(id, 64, "id")
         pairs = []
+        if attrs is not None and not hasattr(attrs, "items"):
+            raise VecDBError("attrs must be a dict of attribute name -> value, got %r" % (attrs,))
         for k, v in (attrs or {}).items():
             if isinstance(k, str):
                 if k not in self.attrs:
@@ -206,7 +223,7 @@ class VecDB:
         ids = (ctypes.c_uint64 * max(1, k))()
         dists = (ctypes.c_float * max(1, k))()
         keep, ptr = _float_buf(q, self.dim)
-        f = filter.encode() if filter else None
+        f = None if filter is None else _text(filter, "filter")
         out = _SearchStats()
         n = _load().vecdb_search_ex(self._handle(), ptr, k, f, st, _uint(ef, 32, "ef"),
                                     ctypes.addressof(ids), ctypes.addressof(dists), ctypes.byref(out))

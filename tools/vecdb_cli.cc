@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -420,6 +421,21 @@ int main(int argc, char** argv) {
       return 0;
     }
   const Args a = ParseArgs(argc, argv, 2);
+  // A misspelled --filter must not turn into a search without a filter.
+  static const std::map<std::string, std::set<std::string>> kFlags = {
+      {"create", {"dir", "dim", "attrs", "metric", "M", "efc"}},
+      {"insert", {"dir", "id", "vec", "attr"}},
+      {"load",
+       {"dir", "file", "fvecs", "attrs", "attr-names", "metric", "M", "efc", "first-id", "limit"}},
+      {"search", {"dir", "vec", "query-file", "row", "k", "filter", "strategy", "ef"}},
+      {"delete", {"dir", "id"}},
+      {"stats", {"dir"}},
+      {"checkpoint", {"dir"}},
+      {"compact", {"dir"}}};
+  const auto known = kFlags.find(cmd == "load-fvecs" || cmd == "build" ? "load" : cmd);
+  if (known == kFlags.end()) Usage("unknown subcommand '" + cmd + "'");
+  for (const auto& [flag, values] : a.kv)
+    if (!known->second.count(flag)) Usage(cmd + " has no flag --" + flag);
   if (cmd == "create") return CmdCreate(a);
   if (cmd == "insert") return CmdInsert(a);
   if (cmd == "load" || cmd == "load-fvecs" || cmd == "build") return CmdLoad(a);

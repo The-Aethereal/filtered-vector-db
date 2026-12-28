@@ -82,6 +82,21 @@ class VecDBTest(unittest.TestCase):
                 with self.assertRaises(vecdb.VecDBError):
                     db.search(vec(1), 2**31)
 
+    def test_text_is_never_cut_short_or_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            with vecdb.VecDB(d, DIM, ["a", "b"], sync="none") as db:
+                for i in range(10):
+                    db.insert(i, vec(i), {"a": i % 2, "b": i % 3})
+                for bad in ("a = 1\0 AND b = 2", "\ud800", 0, False, [], {}, b"a = 1"):
+                    with self.assertRaises(vecdb.VecDBError):  # a NUL used to drop the rest of the filter
+                        db.search(vec(1), 10, bad)
+                for bad in ("a", [("a", 1)], 5):
+                    with self.assertRaises(vecdb.VecDBError):
+                        db.insert(99, vec(1), bad)
+            for bad in (["year\0x"], [1], [None], "year"):
+                with self.assertRaises(vecdb.VecDBError):
+                    vecdb.VecDB(d + "/new", DIM, bad)
+
     def test_closed_database_raises(self):
         with tempfile.TemporaryDirectory() as d:
             db = vecdb.VecDB(d, DIM, sync="none")

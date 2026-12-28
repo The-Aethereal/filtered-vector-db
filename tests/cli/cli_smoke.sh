@@ -31,6 +31,9 @@ for bad in "" "frobnicate" "search" "create --dir $T/x --dim 0" "create --dir $T
   [ $rc = 2 ] || die "'vecdb $bad' exits $rc, want 2"
   want "vecdb --help" "$T/err"
 done
+rc=0; "$VECDB" search --dir "$T/db" --vec 1,1 --filtr "color = 1" >/dev/null 2>"$T/err" || rc=$?
+[ $rc = 2 ] || die "a misspelled flag was ignored"
+want 'search has no flag --filtr' "$T/err"
 if "$VECDB" create --dir "$T/x" --dim 2 --attrs a,a 2>"$T/err"; then die "repeated name accepted"; fi
 if "$VECDB" create --dir "$T/db" --dim 2 2>"$T/err"; then die "create over a database"; fi
 want 'already holds a database' "$T/err"
