@@ -6,3 +6,7 @@ snaps
 results
 docs
 **/__pycache__
+web/var/*
+!web/var/model
+web-build.log
+.venv
