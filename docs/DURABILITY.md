@@ -29,8 +29,10 @@ Common to all policies:
   (section 3).
 * **Un-acked writes** (call in flight at crash) may or may not survive; either is allowed.
 * **Checkpoint** first syncs the WAL, so a checkpoint makes everything acked so far durable under
-  any policy. A bulk build (many inserts under `EveryN`/`None`) is **not durable until its final
+  any policy. By default one starts by itself after 10,000 writes (`Options::checkpoint_every`). A bulk build (many inserts under `EveryN`/`None`) is **not durable until its final
   checkpoint**.
+* **`InsertBatch`** shares one fsync. Under `EveryRecord`, OK means that every item is durable. It is not atomic: a crash in
+  the middle leaves the first items of the batch in order, possibly none or all (`TornBatchLeavesAPrefix`).
 * **Recovery is deterministic**: snapshot + WAL replay gives an index byte-identical to a run
   that never crashed (`CheckpointTest.SnapshotPlusWalReplayIsByteIdenticalToNoCrashRun`).
 
@@ -87,6 +89,9 @@ Full spec: wal_format.md section 5. Summary of the distinctions that matter:
    open segment has no records.
 4. **Only then** delete old files (retention), then `SyncDir`.
 
+`Compact()` follows the same order with the rebuilt index: its snapshot is the commit point, and only then do searches see
+the new index. If the snapshot fails, nothing has changed. Neither operation blocks searches (ADR 0016).
+
 Retention keeps the **2 newest snapshots** and every WAL segment holding a record newer than the
 *older* kept snapshot. With one snapshot, all segments are kept (fallback = replay from LSN 1).
 Deleting is always last, so a crash at any point leaves either the old state or the new one, never
@@ -99,6 +104,9 @@ while reading does not rename.
 
 ## 5. Recovery algorithm (`Impl::Recover`)
 
+0. Read the settings (`vecdb.meta`, else the newest readable snapshot) and compare them with what the
+   caller passed ([settings_format.md](settings_format.md)). After a successful recovery the file is written if it
+   was missing: synced, renamed and directory-synced before the new WAL segment exists.
 1. List the directory; collect `snap-*.bin`, sort newest first.
 2. For each snapshot: reset memory, load it (checks dim, metric, attribute names, node count, live bitmap,
    LSN in header equals LSN in db meta). On failure: log, rename to `.bad` (unless I/O error), try
@@ -111,6 +119,13 @@ while reading does not rename.
 5. If no snapshot works, reset and replay the whole WAL from LSN 1.
 6. If that fails too, `Open` returns the error (Corruption). It never opens with silently missing data.
 7. A new WAL segment (or the truncated newest one) is opened for appending at `last_lsn + 1`.
+
+## Backups
+
+A snapshot never changes once it has its final name and holds everything (settings included), so copying the newest
+`snap-*.bin` and `vecdb.meta` gives a complete database, also while the original is in use. `vecdb backup --dir D --to E` does that
+and then opens the copy, which checks every checksum. It contains the state of the last checkpoint: run `Checkpoint()` first
+to include the latest writes. Copying a whole directory is safe only while no program has it open.
 
 ## 6. What is NOT guaranteed
 
@@ -128,9 +143,9 @@ while reading does not rename.
   `src/storage/posix_env.cc` issues `F_FULLFSYNC` first on Apple platforms, but that path has never
   been tested on a Mac with a power cut, and drives may still ignore it. WSL2 / Linux ext4 are the
   tested targets, and even there nothing was tested with a real power cut.
-* Multi-process access to one directory (no lock file guarantee beyond a single `VecDB`).
+* Two `VecDB` objects or processes on one directory: the second `Open` fails (`LOCK`, `flock`). `flock` is not
+  reliable on network file systems.
 * Durability of un-checkpointed bulk builds, and of `EveryN`/`None` acks under power loss (section 1).
-* Anything about `Compact` (not implemented).
 
 ## 7. Test evidence
 

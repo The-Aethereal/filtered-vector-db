@@ -1,49 +1,63 @@
-// vecdb: command line over VecDB.
+// vecdb: command line over VecDB. `vecdb --help` prints kHelp below.
 //
-//   vecdb create --dir D --dim N --attrs a,b,c [--metric l2|ip|cosine] [--M 16] [--efc 200]
-//   vecdb insert --dir D --id ID --vec "x,y,..." [--attr a=1 ...]
-//   vecdb load-fvecs|build --dir D --file F.fvecs [--attrs F.ivecs] [--attr-names a,b,c]
-//                    [--metric ..] [--M ..] [--efc ..] [--first-id 0] [--limit N]
-//   vecdb search --dir D (--vec "x,y,..." | --query-file Q.fvecs [--row I]) [--k 10]
-//                [--filter "category = 3 AND day IN [1,2]"] [--strategy
-//                auto|pre|post|strict|permissive]
-//   vecdb delete --dir D --id ID
-//   vecdb checkpoint --dir D        vecdb compact --dir D        vecdb stats --dir D
-//
-// Settings (dim, metric, schema, HNSW params) live in D/vecdb.meta (little-endian, field by field).
-// Bulk load opens with SyncPolicy::None and checkpoints once at the end: until then it is not
-// durable. Cosine is done by normalising vectors here and using the inner-product metric.
+// The engine keeps the settings of a database in its directory, so only `create` and a first load
+// take them. Bulk load opens with SyncPolicy::None and checkpoints once at the end: until then it
+// is not durable.
 // Exit code: 0 ok, 1 operation failed, 2 usage error.
 #include <algorithm>
 #include <cerrno>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <limits>
 #include <map>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
 #include <vector>
 
-#include "core/bytes.h"
 #include "io/vecs.h"
 #include "meta/filter_parse.h"
 #include "vecdb/db.h"
+#include "vecdb/version.h"
 
 using namespace vecdb;
 namespace fs = std::filesystem;
 
 namespace {
 
-constexpr char kMetaName[] = "vecdb.meta";
-constexpr uint32_t kMetaMagic = 0x4D434456;  // "VDCM"
-constexpr uint32_t kMetaVersion = 1;
+constexpr char kHelp[] = R"(vecdb: a filtered vector database, one directory per database
+
+Create and fill
+  vecdb create --dir D --dim N [--attrs a,b,c] [--metric l2|ip|cosine] [--M 16] [--efc 200]
+  vecdb insert --dir D --id ID --vec "x,y,..." [--attr a=1 --attr b=2]
+  vecdb load   --dir D --file F.fvecs [--attrs F.ivecs] [--first-id 0] [--limit N]
+               creates the database if D has none; then also takes --attr-names a,b,c,
+               --metric, --M and --efc
+
+Search
+  vecdb search --dir D (--vec "x,y,..." | --query-file Q.fvecs [--row 0]) [--k 10]
+               [--filter "category = 3 AND day BETWEEN 1 AND 7"]
+               [--strategy auto|pre|post|strict|permissive] [--ef 100]
+               prints id<TAB>distance, nearest first; what the search did goes to stderr
+
+Maintain
+  vecdb delete     --dir D --id ID
+  vecdb stats      --dir D      settings, vector counts, files
+  vecdb checkpoint --dir D      write a snapshot, so the next open is fast
+  vecdb compact    --dir D      also drop deleted vectors from the index
+  vecdb backup     --dir D --to E   copy the last checkpoint to the new directory E; works while
+                                    another program has D open, and leaves D alone
+
+  vecdb --help | --version
+
+Filters: = != < <= > >=, IN [1, 2], BETWEEN 1 AND 5, AND, OR, NOT, parentheses. Attribute values are
+integers from 0 to 4294967295. Exit code: 0 ok, 1 the operation failed, 2 wrong usage.
+)";
 
 [[noreturn]] void Usage(const std::string& m) {
-  std::fprintf(stderr, "vecdb: %s\n(see the header comment of tools/vecdb_cli.cc for usage)\n",
+  std::fprintf(stderr, "vecdb: %s\nRun 'vecdb --help' for the commands and their flags.\n",
                m.c_str());
   std::exit(2);
 }
@@ -119,127 +133,51 @@ std::vector<float> ParseVec(const std::string& s) {
   return v;
 }
 
-// ---- meta file ----
-struct CliMeta {
-  uint32_t dim = 0;
-  uint32_t metric = 0;  // 0 l2, 1 ip, 2 cosine
-  uint32_t M = 16, M0 = 32, efc = 200;
-  uint64_t seed = 42;
-  std::vector<std::string> attrs;
-};
-
-uint32_t ParseMetric(const std::string& s) {
-  if (s == "l2") return 0;
-  if (s == "ip") return 1;
-  if (s == "cosine") return 2;
+Metric ParseMetric(const std::string& s) {
+  if (s == "l2") return Metric::L2;
+  if (s == "ip") return Metric::InnerProduct;
+  if (s == "cosine") return Metric::Cosine;
   Usage("--metric must be l2, ip or cosine");
 }
 
-Status WriteMeta(const std::string& dir, const CliMeta& m) {
-  ByteWriter w;
-  w.u32(kMetaMagic);
-  w.u32(kMetaVersion);
-  w.u32(m.dim);
-  w.u32(m.metric);
-  w.u32(m.M);
-  w.u32(m.M0);
-  w.u32(m.efc);
-  w.u64(m.seed);
-  w.u32(static_cast<uint32_t>(m.attrs.size()));
-  for (const auto& a : m.attrs) w.str(a);
-  const std::string path = dir + "/" + kMetaName;
-  const std::string tmp = path + ".tmp";
-  {
-    std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-    if (!f) return Status::IOError("cannot write " + tmp);
-    f.write(reinterpret_cast<const char*>(w.view().data()),
-            static_cast<std::streamsize>(w.view().size()));
-    f.flush();
-    if (!f) return Status::IOError("write failed: " + tmp);
-  }
-  std::error_code ec;
-  fs::rename(tmp, path, ec);
-  if (ec) return Status::IOError("rename " + tmp + ": " + ec.message());
-  return Status::OK();
+uint32_t ParseU32(const std::string& s, const char* what) {
+  const uint64_t v = ParseU64(s, what);
+  if (v > UINT32_MAX) Usage(std::string(what) + " is too large: " + s);
+  return static_cast<uint32_t>(v);
 }
 
-bool MetaExists(const std::string& dir) { return fs::exists(dir + "/" + kMetaName); }
-
-Result<CliMeta> ReadMeta(const std::string& dir) {
-  const std::string path = dir + "/" + kMetaName;
-  std::ifstream f(path, std::ios::binary);
-  if (!f) return Status::NotFound(path + " not found (run 'vecdb create' first)");
-  std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-  ByteReader r(
-      std::span<const std::byte>(reinterpret_cast<const std::byte*>(raw.data()), raw.size()));
-  CliMeta m;
-  if (r.u32() != kMetaMagic) return Status::Corruption(path + ": bad magic");
-  if (r.u32() != kMetaVersion) return Status::Corruption(path + ": unsupported version");
-  m.dim = r.u32();
-  m.metric = r.u32();
-  m.M = r.u32();
-  m.M0 = r.u32();
-  m.efc = r.u32();
-  m.seed = r.u64();
-  const uint32_t n = r.u32();
-  if (n > 1024) return Status::Corruption(path + ": too many attributes");
-  for (uint32_t i = 0; i < n && r.ok(); ++i) m.attrs.push_back(r.str());
-  if (!r.done() || m.dim == 0 || m.metric > 2) return Status::Corruption(path + ": malformed");
-  return m;
-}
-
-CliMeta LoadMeta(const std::string& dir) {
-  auto r = ReadMeta(dir);
-  if (is_error(r)) Fail(std::get<Status>(r).ToString());
-  return std::get<CliMeta>(std::move(r));
-}
-
-Options MakeOptions(const std::string& dir, const CliMeta& m, SyncPolicy sync) {
-  Options o;
-  o.dir = dir;
-  o.dim = m.dim;
-  o.schema.attrs = m.attrs;
-  o.hnsw.M = m.M;
-  o.hnsw.M0 = m.M0;
-  o.hnsw.ef_construction = m.efc;
-  o.hnsw.seed = m.seed;
-  o.metric = m.metric == 0 ? Metric::L2 : Metric::InnerProduct;  // cosine = normalised ip
-  o.sync = sync;
-  return o;
-}
-
-std::unique_ptr<VecDB> OpenDb(const std::string& dir, const CliMeta& m, SyncPolicy sync) {
-  auto r = VecDB::Open(MakeOptions(dir, m, sync));
+// Opens the database in o.dir (o.dim = 0: it must exist) or ends the program.
+std::unique_ptr<VecDB> OpenDb(const Options& o) {
+  auto r = VecDB::Open(o);
   if (is_error(r)) Fail("open: " + std::get<Status>(r).ToString());
   return std::get<std::unique_ptr<VecDB>>(std::move(r));
 }
-
-void Normalize(const CliMeta& m, float* v) {
-  if (m.metric != 2) return;
-  double n = 0;
-  for (uint32_t i = 0; i < m.dim; ++i) n += double{v[i]} * v[i];
-  if (n <= 0) return;
-  const auto inv = static_cast<float>(1.0 / std::sqrt(n));
-  for (uint32_t i = 0; i < m.dim; ++i) v[i] *= inv;
+std::unique_ptr<VecDB> OpenExisting(const Args& a) {
+  Options o;
+  o.dir = a.need("dir");
+  return OpenDb(o);
 }
 
-void ApplyHnswFlags(const Args& a, CliMeta* m) {
-  if (a.has("metric")) m->metric = ParseMetric(a.get("metric"));
+bool Exists(const std::string& dir) {
+  auto r = VecDB::ReadSettings(dir);
+  return !is_error(r) || std::get<Status>(r).code() != Status::Code::kNotFound;
+}
+
+Options NewDbOptions(const Args& a, const std::string& dir, uint32_t dim,
+                     const std::vector<std::string>& attrs) {
+  Options o;
+  o.dir = dir;
+  o.dim = dim;
+  o.schema.attrs = attrs;
+  if (a.has("metric")) o.metric = ParseMetric(a.get("metric"));
   if (a.has("M")) {
-    m->M = static_cast<uint32_t>(ParseU64(a.get("M"), "--M"));
-    m->M0 = 2 * m->M;
+    o.hnsw.M = ParseU32(a.get("M"), "--M");
+    if (o.hnsw.M < 2 || o.hnsw.M > 1024) Usage("--M must be in 2..1024");
+    o.hnsw.M0 = 2 * o.hnsw.M;
   }
-  if (a.has("efc")) m->efc = static_cast<uint32_t>(ParseU64(a.get("efc"), "--efc"));
-  if (m->M < 2 || m->M > 1024) Usage("--M must be in 2..1024");
-  if (m->efc < 1) Usage("--efc must be >= 1");
-}
-
-CliMeta CreateMeta(const Args& a, uint32_t dim, const std::vector<std::string>& attrs) {
-  CliMeta m;
-  m.dim = dim;
-  m.attrs = attrs;
-  ApplyHnswFlags(a, &m);
-  return m;
+  if (a.has("efc")) o.hnsw.ef_construction = ParseU32(a.get("efc"), "--efc");
+  if (o.hnsw.ef_construction < 1) Usage("--efc must be >= 1");
+  return o;
 }
 
 std::vector<std::string> NamesFromFlag(const std::string& s) {
@@ -255,20 +193,21 @@ std::vector<std::string> NamesFromFlag(const std::string& s) {
 // ---- commands ----
 int CmdCreate(const Args& a) {
   const std::string dir = a.need("dir");
-  if (MetaExists(dir)) Fail(dir + " already holds a vecdb (" + kMetaName + " exists)");
-  const auto dim = static_cast<uint32_t>(ParseU64(a.need("dim"), "--dim"));
+  const uint32_t dim = ParseU32(a.need("dim"), "--dim");
   if (dim == 0) Usage("--dim must be > 0");
-  CliMeta m = CreateMeta(a, dim, NamesFromFlag(a.get("attrs")));
-  std::error_code ec;
-  fs::create_directories(dir, ec);
-  if (ec) Fail("create_directories: " + ec.message());
-  Check(WriteMeta(dir, m), "write meta");
-  auto db = OpenDb(dir, m, SyncPolicy::EveryRecord);  // validates the options, creates WAL
-  std::printf("created %s dim=%u attrs=%zu\n", dir.c_str(), m.dim, m.attrs.size());
+  // 1.0.1 or older may have left a log without settings: then this records them, after Open has
+  // compared them with the log.
+  auto r = VecDB::ReadSettings(dir);
+  const auto code = is_error(r) ? std::get<Status>(r).code() : Status::Code::kOk;
+  if (code != Status::Code::kNotFound && code != Status::Code::kInvalidArgument)
+    Fail(dir + " already holds a database");
+  auto db = OpenDb(NewDbOptions(a, dir, dim, NamesFromFlag(a.get("attrs"))));
+  std::printf("created %s dim=%u attrs=%zu\n", dir.c_str(), dim,
+              db->settings().schema.attrs.size());
   return 0;
 }
 
-std::vector<AttrValue> ParseAttrAssignments(const Args& a, const CliMeta& m) {
+std::vector<AttrValue> ParseAttrAssignments(const Args& a, const Schema& schema) {
   std::vector<AttrValue> out;
   auto it = a.kv.find("attr");
   if (it == a.kv.end()) return out;
@@ -277,25 +216,25 @@ std::vector<AttrValue> ParseAttrAssignments(const Args& a, const CliMeta& m) {
       const auto eq = kv.find('=');
       if (eq == std::string::npos) Usage("--attr expects name=value, got '" + kv + "'");
       const std::string name = kv.substr(0, eq);
-      auto pos = std::find(m.attrs.begin(), m.attrs.end(), name);
-      if (pos == m.attrs.end()) Usage("unknown attribute '" + name + "'");
+      auto pos = std::find(schema.attrs.begin(), schema.attrs.end(), name);
+      if (pos == schema.attrs.end()) Usage("unknown attribute '" + name + "'");
       const uint64_t v = ParseU64(kv.substr(eq + 1), "--attr value");
       if (v > UINT32_MAX) Usage("attribute value too large");
-      out.push_back({static_cast<AttrId>(pos - m.attrs.begin()), static_cast<uint32_t>(v)});
+      out.push_back({static_cast<AttrId>(pos - schema.attrs.begin()), static_cast<uint32_t>(v)});
     }
+  std::sort(out.begin(), out.end(),  // the engine wants ascending ids
+            [](const AttrValue& x, const AttrValue& y) { return x.attr < y.attr; });
   return out;
 }
 
 int CmdInsert(const Args& a) {
-  const std::string dir = a.need("dir");
-  CliMeta m = LoadMeta(dir);
-  std::vector<float> v = ParseVec(a.need("vec"));
-  if (v.size() != m.dim)
-    Fail("vector has " + std::to_string(v.size()) + " components, dim is " + std::to_string(m.dim));
-  Normalize(m, v.data());
-  auto attrs = ParseAttrAssignments(a, m);
-  auto db = OpenDb(dir, m, SyncPolicy::EveryRecord);
-  Check(db->Insert(ParseU64(a.need("id"), "--id"), v, attrs), "insert");
+  const uint64_t id = ParseU64(a.need("id"), "--id");
+  const std::vector<float> v = ParseVec(a.need("vec"));
+  auto db = OpenExisting(a);
+  const uint32_t dim = db->settings().dim;
+  if (v.size() != dim)
+    Fail("vector has " + std::to_string(v.size()) + " components, dim is " + std::to_string(dim));
+  Check(db->Insert(id, v, ParseAttrAssignments(a, db->settings().schema)), "insert");
   std::printf("inserted id=%s\n", a.get("id").c_str());
   return 0;
 }
@@ -315,39 +254,38 @@ int CmdLoad(const Args& a) {
     if (!io::read_ivecs(a.get("attrs"), &attr_rows, &err, vs.n)) Fail(err);
     if (attr_rows.n < vs.n) Fail("attrs file has fewer rows than the vectors file");
   }
-  CliMeta m;
-  if (MetaExists(dir)) {
-    m = LoadMeta(dir);
-    if (m.dim != vs.dim)
-      Fail("file dim " + std::to_string(vs.dim) + " != db dim " + std::to_string(m.dim));
-  } else {
+  Options o;
+  o.dir = dir;
+  if (!Exists(dir)) {
     std::vector<std::string> names = NamesFromFlag(a.get("attr-names"));
     if (has_attrs && names.empty())
       for (uint32_t i = 0; i < attr_rows.dim; ++i) names.push_back("attr" + std::to_string(i));
-    m = CreateMeta(a, vs.dim, names);
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ec) Fail("create_directories: " + ec.message());
-    Check(WriteMeta(dir, m), "write meta");
+    if (has_attrs && attr_rows.dim != names.size())
+      Fail("attrs file has " + std::to_string(attr_rows.dim) + " columns, --attr-names gives " +
+           std::to_string(names.size()));
+    o = NewDbOptions(a, dir, vs.dim, names);
   }
-  if (has_attrs && attr_rows.dim != m.attrs.size())
+  o.sync = SyncPolicy::None;
+  o.checkpoint_every = 0;  // one checkpoint at the end is enough
+  auto db = OpenDb(o);
+  const uint32_t dim = db->settings().dim;
+  const size_t n_attrs = db->settings().schema.attrs.size();
+  if (dim != vs.dim)
+    Fail("file dim " + std::to_string(vs.dim) + " != db dim " + std::to_string(dim));
+  if (has_attrs && attr_rows.dim != n_attrs)
     Fail("attrs file has " + std::to_string(attr_rows.dim) + " columns, schema has " +
-         std::to_string(m.attrs.size()));
+         std::to_string(n_attrs));
   const uint64_t first_id = a.has("first-id") ? ParseU64(a.get("first-id"), "--first-id") : 0;
 
-  auto db = OpenDb(dir, m, SyncPolicy::None);
-  std::vector<float> buf(m.dim);
-  std::vector<AttrValue> av(m.attrs.size());
+  std::vector<AttrValue> av(n_attrs);
   for (size_t i = 0; i < vs.n; ++i) {
-    std::copy(vs.row(i), vs.row(i) + m.dim, buf.begin());
-    Normalize(m, buf.data());
     if (has_attrs)
       for (size_t j = 0; j < av.size(); ++j) {
         const int32_t x = attr_rows.row(i)[j];
         if (x < 0) Fail("negative attribute value at row " + std::to_string(i));
         av[j] = {static_cast<AttrId>(j), static_cast<uint32_t>(x)};
       }
-    Check(db->Insert(first_id + i, buf,
+    Check(db->Insert(first_id + i, std::span<const float>(vs.row(i), dim),
                      has_attrs ? std::span<const AttrValue>(av) : std::span<const AttrValue>()),
           ("insert row " + std::to_string(i)).c_str());
     if ((i + 1) % 100000 == 0) std::fprintf(stderr, "loaded %zu / %zu\n", i + 1, vs.n);
@@ -367,8 +305,6 @@ Strategy ParseStrategy(const std::string& s) {
 }
 
 int CmdSearch(const Args& a) {
-  const std::string dir = a.need("dir");
-  CliMeta m = LoadMeta(dir);
   std::vector<float> q;
   if (a.has("vec")) {
     q = ParseVec(a.get("vec"));
@@ -382,20 +318,19 @@ int CmdSearch(const Args& a) {
   } else {
     Usage("need --vec or --query-file");
   }
-  if (q.size() != m.dim)
-    Fail("query has " + std::to_string(q.size()) + " components, dim is " + std::to_string(m.dim));
-  Normalize(m, q.data());
-  Schema schema;
-  schema.attrs = m.attrs;
-  auto fr = ParseFilter(a.get("filter"), schema);
+  const uint64_t k = a.has("k") ? ParseU64(a.get("k"), "--k") : 10;
+  const Strategy strat = ParseStrategy(a.get("strategy", "auto"));
+  const uint32_t ef = a.has("ef") ? ParseU32(a.get("ef"), "--ef") : 0;
+  auto db = OpenExisting(a);
+  const uint32_t dim = db->settings().dim;
+  if (q.size() != dim)
+    Fail("query has " + std::to_string(q.size()) + " components, dim is " + std::to_string(dim));
+  auto fr = ParseFilter(a.get("filter"), db->settings().schema);
   if (is_error(fr)) Fail(std::get<Status>(fr).message());
   const FilterExpr filter = std::get<FilterExpr>(std::move(fr));
-  const size_t k = a.has("k") ? ParseU64(a.get("k"), "--k") : 10;
-  const Strategy strat = ParseStrategy(a.get("strategy", "auto"));
 
-  auto db = OpenDb(dir, m, SyncPolicy::EveryRecord);
   SearchStats st;
-  auto r = db->Search(q, k, filter, strat, &st);
+  auto r = db->Search(q, k, filter, strat, &st, ef);
   if (is_error(r)) Fail("search: " + std::get<Status>(r).ToString());
   for (const auto& [id, d] : std::get<std::vector<std::pair<VecId, float>>>(r))
     std::printf("%llu\t%g\n", static_cast<unsigned long long>(id), static_cast<double>(d));
@@ -409,37 +344,74 @@ int CmdSearch(const Args& a) {
 }
 
 int CmdDelete(const Args& a) {
-  const std::string dir = a.need("dir");
-  CliMeta m = LoadMeta(dir);
-  auto db = OpenDb(dir, m, SyncPolicy::EveryRecord);
-  Check(db->Remove(ParseU64(a.need("id"), "--id")), "delete");
+  const uint64_t id = ParseU64(a.need("id"), "--id");
+  auto db = OpenExisting(a);
+  Check(db->Remove(id), "delete");
   std::printf("deleted id=%s\n", a.get("id").c_str());
   return 0;
 }
 
 int CmdCheckpoint(const Args& a, bool compact) {
-  const std::string dir = a.need("dir");
-  CliMeta m = LoadMeta(dir);
-  auto db = OpenDb(dir, m, SyncPolicy::EveryRecord);
+  auto db = OpenExisting(a);
   if (compact) Check(db->Compact(), "compact");
   Check(db->Checkpoint(), "checkpoint");
   std::printf("%s ok\n", compact ? "compact + checkpoint" : "checkpoint");
   return 0;
 }
 
+// A snapshot is complete once it has its final name, and nothing changes it afterwards, so it can
+// be copied without the lock. Retention may delete it meanwhile: then the next newer one is used.
+int CmdBackup(const Args& a) {
+  const std::string dir = a.need("dir"), to = a.need("to");
+  auto rs = VecDB::ReadSettings(dir);
+  if (is_error(rs)) Fail(std::get<Status>(rs).ToString());
+  std::error_code ec;
+  if (fs::exists(to, ec)) Fail(to + " already exists");
+  if (!fs::create_directories(to, ec)) Fail("cannot create " + to + ": " + ec.message());
+  std::string snap;
+  for (int attempt = 0; attempt < 5 && snap.empty(); ++attempt) {
+    std::string newest;
+    for (const auto& e : fs::directory_iterator(dir)) {
+      const std::string n = e.path().filename().string();
+      if (n.rfind("snap-", 0) == 0 && n.ends_with(".bin")) newest = std::max(newest, n);
+    }
+    if (newest.empty()) break;
+    if (fs::copy_file(fs::path(dir) / newest, fs::path(to) / newest,
+                      fs::copy_options::overwrite_existing, ec))
+      snap = newest;
+  }
+  if (snap.empty()) {
+    fs::remove_all(to, ec);
+    Fail("no snapshot in " + dir + " to copy: run 'vecdb checkpoint' first");
+  }
+  if (fs::exists(fs::path(dir) / "vecdb.meta"))
+    fs::copy_file(fs::path(dir) / "vecdb.meta", fs::path(to) / "vecdb.meta");
+  Options o;  // opening it checks every checksum
+  o.dir = to;
+  const DbStats st = OpenDb(o)->stats();
+  std::printf("backed up %llu vectors, as of the last checkpoint, to %s\n",
+              static_cast<unsigned long long>(st.live), to.c_str());
+  return 0;
+}
+
 int CmdStats(const Args& a) {
   const std::string dir = a.need("dir");
-  CliMeta m = LoadMeta(dir);
-  static const char* kMetric[] = {"l2", "ip", "cosine"};
+  auto rs = VecDB::ReadSettings(dir);
+  if (is_error(rs)) Fail(std::get<Status>(rs).ToString());
+  const Settings m = std::get<Settings>(std::move(rs));
   std::printf("dir      %s\ndim      %u\nmetric   %s\nM        %u (M0 %u)\nefc      %u\nattrs    ",
-              dir.c_str(), m.dim, kMetric[m.metric], m.M, m.M0, m.efc);
-  for (size_t i = 0; i < m.attrs.size(); ++i) std::printf("%s%s", i ? "," : "", m.attrs[i].c_str());
+              dir.c_str(), m.dim, metric_name(m.metric), m.hnsw.M, m.hnsw.M0,
+              m.hnsw.ef_construction);
+  for (size_t i = 0; i < m.schema.attrs.size(); ++i)
+    std::printf("%s%s", i ? "," : "", m.schema.attrs[i].c_str());
   std::printf("\n");
   // Counts need the recovered state, so this opens the DB. Settings and files are still printed if
   // that fails (e.g. another process holds the lock), but the exit code is then 1.
   int rc = 0;
   {
-    auto r = VecDB::Open(MakeOptions(dir, m, SyncPolicy::EveryRecord));
+    Options o;
+    o.dir = dir;
+    auto r = VecDB::Open(o);
     if (is_error(r)) {
       std::printf("vectors  unavailable\n");
       std::fprintf(stderr, "vecdb: open: %s\n", std::get<Status>(r).ToString().c_str());
@@ -473,14 +445,44 @@ int CmdStats(const Args& a) {
 int main(int argc, char** argv) {
   if (argc < 2) Usage("missing subcommand");
   const std::string cmd = argv[1];
+  if (cmd == "--help" || cmd == "-h" || cmd == "help") {
+    std::fputs(kHelp, stdout);
+    return 0;
+  }
+  if (cmd == "--version" || cmd == "version") {
+    std::printf("vecdb %s\n", version());
+    return 0;
+  }
+  for (int i = 2; i < argc; ++i)
+    if (std::string(argv[i]) == "--help") {
+      std::fputs(kHelp, stdout);
+      return 0;
+    }
   const Args a = ParseArgs(argc, argv, 2);
+  // A misspelled --filter must not turn into a search without a filter.
+  static const std::map<std::string, std::set<std::string>> kFlags = {
+      {"create", {"dir", "dim", "attrs", "metric", "M", "efc"}},
+      {"insert", {"dir", "id", "vec", "attr"}},
+      {"load",
+       {"dir", "file", "fvecs", "attrs", "attr-names", "metric", "M", "efc", "first-id", "limit"}},
+      {"search", {"dir", "vec", "query-file", "row", "k", "filter", "strategy", "ef"}},
+      {"delete", {"dir", "id"}},
+      {"stats", {"dir"}},
+      {"checkpoint", {"dir"}},
+      {"compact", {"dir"}},
+      {"backup", {"dir", "to"}}};
+  const auto known = kFlags.find(cmd == "load-fvecs" || cmd == "build" ? "load" : cmd);
+  if (known == kFlags.end()) Usage("unknown subcommand '" + cmd + "'");
+  for (const auto& [flag, values] : a.kv)
+    if (!known->second.count(flag)) Usage(cmd + " has no flag --" + flag);
   if (cmd == "create") return CmdCreate(a);
   if (cmd == "insert") return CmdInsert(a);
-  if (cmd == "load-fvecs" || cmd == "build") return CmdLoad(a);
+  if (cmd == "load" || cmd == "load-fvecs" || cmd == "build") return CmdLoad(a);
   if (cmd == "search") return CmdSearch(a);
   if (cmd == "delete") return CmdDelete(a);
   if (cmd == "checkpoint") return CmdCheckpoint(a, false);
   if (cmd == "compact") return CmdCheckpoint(a, true);
   if (cmd == "stats") return CmdStats(a);
+  if (cmd == "backup") return CmdBackup(a);
   Usage("unknown subcommand '" + cmd + "'");
 }

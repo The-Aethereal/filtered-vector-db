@@ -66,6 +66,23 @@ jobs:
       - run: docker build -t vecdb .
       - run: docker run --rm vecdb
 
+  site:
+    name: paper search site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -f web/Dockerfile -t site .
+      - name: Tests, inside the image
+        run: docker run --rm -v "$PWD/web:/app/web:ro" -w /app site /venv/bin/python -m unittest web.test_web
+      - name: Start it, search by meaning, 100 users for 30 seconds
+        run: |
+          docker run -d --name site -p 8000:8000 site
+          for i in $(seq 60); do curl -sf localhost:8000/healthz && break; sleep 1; done
+          curl -sf localhost:8000/api/search -d '{"text":"teaching robots to pick up objects"}' | grep -q '"how":"meaning"'
+          python3 -m web.loadtest --users 100 --minutes 0.5 --every 5
+          docker logs site
+
   tsan:
     name: gcc tsan (concurrency tests)
     runs-on: ubuntu-24.04

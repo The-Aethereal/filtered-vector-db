@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
   o.dim = base.dim;
   for (uint32_t a = 0; a < attrs.dim; ++a) o.schema.attrs.push_back("attr" + std::to_string(a));
   o.sync = sync == "every" ? SyncPolicy::EveryRecord : SyncPolicy::None;
+  o.checkpoint_every = 0;  // the gate measures replay and explicit checkpoints
   fs::remove_all(dir);
 
   auto insert_range = [&](VecDB& db, size_t lo, size_t hi) {

@@ -33,6 +33,9 @@ PlanDecision Planner::Plan(size_t card, size_t n, size_t k, size_t ef, double lo
   const bool probed = local_s >= 0;
   p.s = c / dn;
   const double s_eff = probed ? local_s : p.s;
+  // What Post would ask the graph for, as in search_filtered.
+  const double post_ef = std::min(
+      2048.0, std::max(static_cast<double>(ef), cfg_.alpha * static_cast<double>(k) / p.s));
   auto num = [](double x) {
     char b[32];
     std::snprintf(b, sizeof b, "%.3g", x);
@@ -47,24 +50,25 @@ PlanDecision Planner::Plan(size_t card, size_t n, size_t k, size_t ef, double lo
     pre("|S|=" + std::to_string(card) + " <= ef*d=" + num(walk) + ": scan the filtered set");
   } else if (p.s >= cfg_.post_min_s && (!probed || local_s >= p.s / 2)) {
     p.strategy = Strategy::Post;
-    p.est_cost = d_ * std::min(2048.0, std::max(static_cast<double>(ef),
-                                                cfg_.alpha * static_cast<double>(k) / p.s));
+    p.est_cost = d_ * post_ef;
     p.reason = "s=" + num(p.s) + " >= " + num(cfg_.post_min_s) + ": unfiltered search, then filter";
   } else if (probed && local_s < cfg_.anti_ratio * p.s) {
     pre("local s=" + num(local_s) + " << s=" + num(p.s) +
         ": anti-correlated, the graph near q has no passing nodes");
-  } else if (s_eff * d_ >= cfg_.strict_min_sd) {
+  } else if (s_eff * d_ >= cfg_.strict_min_sd &&
+             (!probed || local_s >= cfg_.strict_min_ratio * p.s)) {
     p.strategy = Strategy::TraverseStrict;
     p.est_cost = walk;
     p.reason = std::string(probed ? "local " : "") + "s*d=" + num(s_eff * d_) +
                " >= " + num(cfg_.strict_min_sd) + ": filtered subgraph connected near q";
+  } else if (p.s >= cfg_.post_fallback_s && c > cfg_.scan_speedup * d_ * post_ef) {
+    p.strategy = Strategy::Post;
+    p.est_cost = d_ * post_ef;
+    p.reason =
+        "s=" + num(p.s) + ": post-filter costs less than scanning |S|=" + std::to_string(card);
   } else if (c <= cfg_.pre_scan_factor * walk) {
     pre("|S|=" + std::to_string(card) + " <= " + num(cfg_.pre_scan_factor) +
         "*ef*d: a sequential scan beats a sparse graph walk");
-  } else if (p.s >= cfg_.post_fallback_s) {
-    p.strategy = Strategy::Post;
-    p.est_cost = d_ * cfg_.alpha * static_cast<double>(k) / p.s;
-    p.reason = "s=" + num(p.s) + ": post-filter (Pre fallback if too few results)";
   } else {
     p.strategy = Strategy::TraversePermissive;
     p.budget = std::max<uint64_t>(1, static_cast<uint64_t>(card) / 2);

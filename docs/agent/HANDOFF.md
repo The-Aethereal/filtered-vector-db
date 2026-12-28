@@ -1,4 +1,4 @@
-# Handoff — state at 2026-12-26 (for a fresh agent session)
+# Handoff — state at 2026-12-29 (for a fresh agent session)
 
 Read this, then `AGENTS.md` (reading protocol) and `docs/status/B.md`. Don't re-read anything else unless the task needs it.
 
@@ -9,19 +9,19 @@ Read this, then `AGENTS.md` (reading protocol) and `docs/status/B.md`. Don't re-
 - The IITB machine (Prajna) may be used over ssh for heavy runs: rules in `docs/cluster.md`. No fixed sleeps; poll.
 
 ## State
+- **v1.1.0 released 2026-12-29 and chosen as the contest entry:** settings owned by the engine, checkpoint and compaction beside searches, batch insert,
+  planner v3, the paper search site in `web/`, a smaller test suite. Work so far, rules that must not break and known problems: `docs/V1_1_PLAN.md`.
 - **v1.0.1 released 2026-12-26** (input validation, attribute-name check, Python fixes, Docker). Gates 0–3 PASS, Gate 3 also on a second machine (Prajna, AMD EPYC, GCC 15.1); 230 tests green on gcc/clang × debug/asan/release + tsan subset.
 - Benchmarks: `results/final/2026-12-20/` (SIFT), `results/arxiv/2026-12-26_d100k.md` (paper search). README is written from them.
 - Demo: `docs/demo.gif` / `.mp4`, recorded from real output by `scripts/record_demo.py`.
 - Version string 1.0.1; WAL header v3 (ADR 0013, 0014).
 
 ## Known limits worth improving
-Checkpoint and `Compact()` block searches (0.8 s and 8.4 s at 40k x 64-d); `ef` is not in the public API; one fsync per insert
-(no group commit); single-threaded build; the four-strategy comparison uses SIFT only.
+Writes wait during `Checkpoint()` and `Compact()`; one writer at a time; single-threaded build; all vectors in memory.
 
 ## Left to do
-Human only: VectorForge submission form by **2027-01-20**; a narrated video only if wanted (`docs/DEMO_VIDEO.md`).
+Human only: put the site online (`web/README.md`); VectorForge submission form by **2027-01-20**; a narrated video only if wanted (`docs/DEMO_VIDEO.md`).
 
 ## Pitfalls
-- A global git `insteadOf` rule that rewrites https GitHub URLs to ssh makes FetchContent hang if ssh to GitHub is not set up. Use a separate `GIT_CONFIG_GLOBAL`.
-- CRoaring writes into its source directory at configure time: don't share one `FETCHCONTENT_SOURCE_DIR_ROARING` between builds configured at the same moment.
-- The power-loss tests wait on fsync, not CPU: a full `check.sh` takes several minutes on a busy disk. `CTEST_PARALLEL_LEVEL=5` helps.
+- ThreadSanitizer fails to start on some WSL kernels ("unexpected memory mapping"): run the build and tests under `setarch x86_64 -R`.
+- `python_binding` and `cli_smoke` run the files of the checkout: don't edit those while the suite runs.

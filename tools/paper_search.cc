@@ -66,35 +66,7 @@ Metric parse_metric(const std::string& s) {
   die("unknown metric " + s);
 }
 
-std::string metric_name(Metric m) {
-  return m == Metric::L2 ? "l2" : m == Metric::InnerProduct ? "ip" : "cosine";
-}
-
-void write_cfg(const std::string& db, const Config& c) {
-  std::ofstream f(db + "/paper_search.cfg");
-  std::string a;
-  for (const auto& n : c.attrs) a += (a.empty() ? "" : ",") + n;
-  f << "dim=" << c.dim << "\nmetric=" << metric_name(c.metric) << "\nattrs=" << a << "\n";
-  if (!f) die("cannot write " + db + "/paper_search.cfg");
-}
-
-Config read_cfg(const std::string& db) {
-  std::ifstream f(db + "/paper_search.cfg");
-  if (!f) die("cannot read " + db + "/paper_search.cfg (run --build first)");
-  Config c;
-  std::string line;
-  while (std::getline(f, line)) {
-    const auto eq = line.find('=');
-    if (eq == std::string::npos) continue;
-    const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-    if (k == "dim") c.dim = static_cast<uint32_t>(std::stoul(v));
-    if (k == "metric") c.metric = parse_metric(v);
-    if (k == "attrs") c.attrs = split(v, ',');
-  }
-  if (c.dim == 0 || c.attrs.empty()) die("bad paper_search.cfg");
-  return c;
-}
-
+// dim 0: an existing database, with the settings stored in it.
 std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c,
                                SyncPolicy sync = SyncPolicy::EveryRecord) {
   Options o;
@@ -103,6 +75,7 @@ std::unique_ptr<VecDB> open_db(const std::string& dir, const Config& c,
   o.schema.attrs = c.attrs;
   o.metric = c.metric;
   o.sync = sync;
+  if (sync == SyncPolicy::None) o.checkpoint_every = 0;  // bulk load: one checkpoint at the end
   auto r = VecDB::Open(o);
   if (is_error(r)) die("Open: " + std::get<Status>(r).ToString());
   return std::get<std::unique_ptr<VecDB>>(std::move(r));
@@ -136,7 +109,6 @@ int build(const std::string& data, const std::string& db, Config c) {
   }
   Status s = vdb->Checkpoint();
   if (!s.ok()) die("Checkpoint: " + s.ToString());
-  write_cfg(db, c);
   std::printf("built %zu papers, dim %u, attrs=%zu, into %s in %.1f s\n", base.n, base.dim,
               c.attrs.size(), db.c_str(), ms_since(t0) / 1000.0);
   return 0;
@@ -411,7 +383,6 @@ int main(int argc, char** argv) {
   }
 
   Ctx c;
-  c.cfg = read_cfg(db);
   c.vocab = load_vocab(data + "/vocab.tsv");
   c.titles = load_titles(data + "/ids.tsv");
   c.k = k;
@@ -424,7 +395,8 @@ int main(int argc, char** argv) {
   if (sit == sm.end()) die("unknown strategy " + strategy);
   c.strat = sit->second;
   c.strat_name = strategy;
-  auto vdb = open_db(db, c.cfg);
+  auto vdb = open_db(db, Config{});
+  c.cfg = {vdb->settings().dim, vdb->settings().metric, vdb->settings().schema.attrs};
   c.db = vdb.get();
 
   if (eval) return run_eval(c, data);

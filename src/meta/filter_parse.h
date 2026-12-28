@@ -7,6 +7,8 @@
 //   unary := NOT unary | '(' expr ')' | pred
 //   pred  := name ('=' | '==') num          -> Eq
 //          | name IN '[' item (',' item)* ']'  -> In (item = num) or Range (item = lo..hi, alone)
+//          | name ('<' | '<=' | '>' | '>=') num  -> Range
+//          | name '!=' num                   -> Not(Eq): also vectors without this attribute
 //          | name BETWEEN num AND num        -> Range (inclusive)
 //   An empty (or all-blank) string means no filter (True).
 // Errors are Status::InvalidArgument with the 1-based column of the offending token.

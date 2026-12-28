@@ -13,6 +13,8 @@ using namespace vecdb;
 
 namespace {
 
+const DistFn kL2 = l2_sq(detect_simd());  // what the engine uses; accuracy: test_distance.cc
+
 constexpr uint32_t kDim = 16;
 constexpr size_t kN = 10000, kQ = 40, kK = 10, kEf = 100;
 const Strategy kAll[] = {Strategy::Pre, Strategy::Post, Strategy::TraverseStrict,
@@ -44,7 +46,7 @@ struct Fixture {
     queries.assign(all.begin() + kN * kDim, all.end());
     HnswParams p;
     p.ef_construction = 100;
-    idx = std::make_unique<HnswIndex>(kDim, p, &l2_sq_scalar, kN);
+    idx = std::make_unique<HnswIndex>(kDim, p, kL2, kN);
     for (size_t i = 0; i < kN; ++i) idx->insert(data.data() + i * kDim);
   }
   const float* q(size_t i) const { return queries.data() + i * kDim; }
@@ -65,7 +67,7 @@ roaring::Roaring random_set(double p, uint64_t seed) {
 }
 
 std::vector<Neighbor> brute(const roaring::Roaring& S, const float* q) {
-  BruteForce bf(fx().data.data(), kN, kDim, &l2_sq_scalar);
+  BruteForce bf(fx().data.data(), kN, kDim, kL2);
   return bf.search(q, kK, [&](NodeId id) { return S.contains(id); });
 }
 
@@ -200,6 +202,55 @@ TEST(FilterStrategies, PermissiveStopsAtBudgetAndFallbackFillsResults) {
 // Strict traversal falls apart on random filters below roughly s ~ 1/mean-degree (measured here:
 // recall ~0.35 at s = 10%, independent of ef), so its recall bar is checked at s = 30%.
 // Permissive traversal has to hold at s = 10%.
+// What makes strict traversal cheap: a node that fails the filter costs no distance.
+TEST(FilterStrategies, StrictMeasuresOnlyPassingNodes) {
+  const auto S = random_set(0.3, 9);
+  uint64_t strict_total = 0, permissive_total = 0;
+  for (size_t qi = 0; qi < kQ; ++qi) {
+    SearchStats way_down, strict, permissive;
+    (void)fx().idx->search(
+        fx().q(qi), kK, kEf, [](NodeId) { return false; }, FilterMode::Strict,
+        &way_down);  // nothing passes on level 0: only the levels above count
+    size_t passed = 0;
+    auto count = [&](NodeId id) { return S.contains(id) && ++passed; };
+    (void)fx().idx->search(fx().q(qi), kK, kEf, count, FilterMode::Strict, &strict);
+    EXPECT_LE(strict.dist_comps, way_down.dist_comps + passed);
+    (void)fx().idx->search(fx().q(qi), kK, kEf, count, FilterMode::Permissive, &permissive);
+    strict_total += strict.dist_comps - way_down.dist_comps;
+    permissive_total += permissive.dist_comps - way_down.dist_comps;
+  }
+  EXPECT_GT(strict_total, kQ * kK);  // it did search (a single query can end in a dead end)
+  EXPECT_GT(permissive_total, strict_total);
+}
+
+// Two filters that each pass 20 % of the nodes: the nearest ones to the query, and the farthest.
+// Only the probe around the query can tell them apart.
+TEST(FilterStrategies, AutoLooksAroundTheQuery) {
+  const size_t card = kN / 5, ef = 16;
+  BruteForce bf(fx().data.data(), kN, kDim, kL2);
+  for (size_t qi = 0; qi < 5; ++qi) {
+    const float* q = fx().q(qi);
+    const auto by_distance = bf.search(q, kN, [](NodeId) { return true; });
+    ASSERT_EQ(by_distance.size(), kN);
+    roaring::Roaring near, far;
+    for (size_t i = 0; i < card; ++i) {
+      near.add(by_distance[i].id);
+      far.add(by_distance[kN - 1 - i].id);
+    }
+    PlanDecision plan;
+    SearchStats st;
+    auto got = search_filtered(Strategy::Auto, *fx().idx, q, kK, ef, near, &st, 2.0, 0, &plan);
+    EXPECT_EQ(plan.strategy, Strategy::TraverseStrict) << plan.reason;
+    EXPECT_GE(recall(got, brute(near, q)), 0.8);
+
+    st = {};
+    got = search_filtered(Strategy::Auto, *fx().idx, q, kK, ef, far, &st, 2.0, 0, &plan);
+    EXPECT_EQ(plan.strategy, Strategy::Pre) << plan.reason;
+    EXPECT_EQ(recall(got, brute(far, q)), 1.0);
+    EXPECT_GT(st.dist_comps, card);  // the way to the query's neighbourhood is counted too
+  }
+}
+
 TEST(FilterStrategies, TraversalNeverReturnsFailingNodesAndRecall) {
   auto pred_of = [](const roaring::Roaring& S) {
     return [&S](NodeId id) { return S.contains(id); };

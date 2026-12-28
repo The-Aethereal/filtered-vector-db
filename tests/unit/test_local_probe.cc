@@ -11,6 +11,8 @@ using namespace vecdb;
 
 namespace {
 
+const DistFn kL2 = l2_sq(detect_simd());  // what the engine uses; accuracy: test_distance.cc
+
 constexpr uint32_t kDim = 16;
 constexpr size_t kN = 4000, kClusters = 10;
 
@@ -34,7 +36,7 @@ struct Fixture {
     }
     HnswParams p;
     p.ef_construction = 100;
-    idx = std::make_unique<HnswIndex>(kDim, p, &l2_sq_scalar, kN);
+    idx = std::make_unique<HnswIndex>(kDim, p, kL2, kN);
     for (size_t i = 0; i < kN; ++i) idx->insert(data.data() + i * kDim);
   }
   roaring::Roaring cluster(uint32_t c) const {
@@ -88,7 +90,7 @@ TEST(LocalProbe, CountsAreConsistentAndBounded) {
 }
 
 TEST(LocalProbe, EmptyIndexAndEmptyFilter) {
-  HnswIndex empty(kDim, HnswParams{}, &l2_sq_scalar, 10);
+  HnswIndex empty(kDim, HnswParams{}, kL2, 10);
   std::vector<float> q(kDim, 0.f);
   EXPECT_EQ(probe_local(empty, q.data(), roaring::Roaring{}).checked, 0u);
   Fixture f;

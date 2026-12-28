@@ -12,7 +12,64 @@ the full history.
 
 ## [Unreleased]
 
-Nothing yet.
+## [1.1.0] - 2026-12-29
+
+Databases made by 1.0.x open as before and give the same results.
+
+### Fixed
+
+- **A database made by one tool opens in every other.** The engine stores the dimension, metric, attribute names
+  and index settings in `vecdb.meta`, so a database opens from its directory alone (`Options::dim = 0`,
+  `vecdb_open_existing`, `vecdb.VecDB(path)`, every CLI command). Before, the CLI could not open a Python database
+  and Python returned wrong scores for a CLI cosine database (ADR 0015).
+- **Index settings can no longer change by accident.** Log replay and `Compact()` rebuilt the graph with whatever
+  `M` the caller passed; they now use the stored value.
+- Empty and repeated attribute names are refused when a database is created. Old databases that have them still open.
+- `vecdb --help` and `--version` work, and usage errors point to them. `--dim`, `--M` and `--efc` values above
+  4294967295 are refused instead of wrapping around, and `--attr` can be given in any order.
+- **A huge `k` in Python no longer allocates memory for results that cannot exist.** Any call on a closed `VecDB` raises
+  `VecDBError` instead of passing a null handle.
+- **A NUL character no longer cuts a filter or an attribute name short in Python**, and a filter that is not text is refused
+  instead of ignored. Wrong argument types raise `VecDBError` with an explanation.
+- **A fresh clone builds without Git access to GitHub.** Dependencies are small downloads with checksums (1.6 MB for CRoaring instead of
+  a 300 MB repository). Before, a Git set up for SSH made the first build wait forever (ADR 0019).
+- **The CLI refuses flags it does not know.** `--filtr` used to search without a filter.
+
+### Added
+
+- `vecdb backup --dir D --to E` copies the last checkpoint, also while another program has the database open.
+- Filters understand `!=`, `<`, `<=`, `>` and `>=`. As with `NOT a = 1`, `a != 1` also matches vectors without the attribute.
+- C and Python reach everything the engine does: index and maintenance settings (`vecdb_options`, `vecdb_open_with`; keyword
+  arguments of `VecDB`), `vecdb_insert_batch` / `insert_many`, `vecdb_compact` / `compact`.
+- **Automatic checkpoints**, on by default: after 10,000 writes and a quarter of the vector count, so the log and the next
+  open stay short. `Options::checkpoint_every = 0` turns them off. Automatic compaction (`compact_at`) is off by default.
+- The site finds exact titles, names and arXiv numbers, not only similar meaning.
+- **A website for the paper search** (`web/`, `./run_site.sh`, `web/Dockerfile`): search 9,762 bundled papers by meaning, compare
+  the four strategies on the same question, reading list and daily set in the browser. Read-only.
+- `scripts/bug_hunt.py` and `docs/BUG_HUNT.md`; `scripts/mutation_check.py` and `scripts/coverage.py`.
+- `ef` (search effort) per search, search statistics with the strategy that ran, live and deleted counts, and reading a
+  stored vector back: in C++ (`VecDB::Search`, `GetVector`), C (`vecdb_search_ex`, `vecdb_get_stats`,
+  `vecdb_get_vector`) and Python (`search_with_stats`, `stats`, `get_vector`). The CLI has `search --ef`.
+
+### Faster
+
+- **One paper question: 8.8 s -> 5 ms** through the website, which loads the model and the database once. `ask.py` without a
+  question does the same in a terminal.
+- **Better answers from `auto` on clustered data** at about the same speed: lowest recall of any filter 0.60 -> 0.88, never
+  clearly worse than the exact scan (ADR 0018). Unchanged on SIFT and arXiv.
+- **Searches run during `Checkpoint()` and `Compact()`.** Compacting 40,000 x 64-d vectors stalled a search for 12.6 s; the
+  slowest search is now under 0.1 s. Writes still wait (ADR 0016).
+- `InsertBatch` shares one fsync between many inserts (ADR 0017).
+- Deletes no longer slow down with the number of distinct attribute values: 0.43 ms -> 0.002 ms with 40,000 values.
+- Range filters over many distinct values read the column once instead of merging a bitmap per value: the filter part of a
+  search is 3x faster at 40,000 rows and 6x at 200,000.
+
+### Changed
+
+- New cosine databases made by the CLI use the engine's cosine metric, so `vecdb search` prints `1 - cos` for them.
+  CLI cosine databases from 1.0.x keep their results and their `-cos` distances, in every tool.
+- The test suite takes 27 s instead of 657 s with the same line coverage (`docs/TEST_PURGE.md`).
+- `paper_search` no longer writes `paper_search.cfg`; the engine stores the same settings.
 
 ## [1.0.1] - 2026-12-26
 

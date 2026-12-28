@@ -55,6 +55,31 @@ TEST(FilterParse, InAndRange) {
   EXPECT_EQ(std::get<Range>(r2).hi, 9u);
 }
 
+TEST(FilterParse, Comparisons) {
+  const auto range = [](const std::string& text) {
+    const auto e = MustParse(text);
+    EXPECT_TRUE(std::holds_alternative<Range>(e)) << text;
+    const Range r = std::holds_alternative<Range>(e) ? std::get<Range>(e) : Range{9, 9, 9};
+    EXPECT_EQ(r.a, 2);
+    return std::pair{r.lo, r.hi};
+  };
+  EXPECT_EQ(range("day < 5"), (std::pair{0u, 4u}));
+  EXPECT_EQ(range("day<=5"), (std::pair{0u, 5u}));
+  EXPECT_EQ(range("day > 5"), (std::pair{6u, UINT32_MAX}));
+  EXPECT_EQ(range("day>=5"), (std::pair{5u, UINT32_MAX}));
+  EXPECT_EQ(range("day <= 4294967295"), (std::pair{0u, UINT32_MAX}));
+  for (const char* nothing : {"day < 0", "day > 4294967295"}) {
+    const auto e = MustParse(nothing);
+    ASSERT_TRUE(std::holds_alternative<In>(e)) << nothing;
+    EXPECT_TRUE(std::get<In>(e).vs.empty());
+  }
+  const auto e = MustParse("day != 5");
+  ASSERT_TRUE(std::holds_alternative<std::shared_ptr<const Not>>(e));
+  EXPECT_EQ(std::get<Eq>(std::get<std::shared_ptr<const Not>>(e)->kid).v, 5u);
+  EXPECT_TRUE(std::holds_alternative<std::shared_ptr<const And>>(
+      MustParse("day >= 1 AND day < 9 AND NOT sel != 2")));
+}
+
 TEST(FilterParse, AndOrNotPrecedence) {
   // a OR b AND c  ==  a OR (b AND c)
   auto e = MustParse("sel = 1 OR category = 2 AND day = 3");
@@ -96,8 +121,10 @@ TEST(FilterParse, Errors) {
   EXPECT_NE(ErrOf("day IN [1,2..4]").find("cannot be mixed"), std::string::npos);
   EXPECT_NE(ErrOf("day BETWEEN 5 AND 2").find("empty range"), std::string::npos);
   EXPECT_NE(ErrOf("sel = 99999999999").find("out of range"), std::string::npos);
-  EXPECT_NE(ErrOf("sel > 1").find("unexpected character '>'"), std::string::npos);
-  EXPECT_NE(ErrOf("sel").find("expected '=', IN or BETWEEN"), std::string::npos);
+  EXPECT_NE(ErrOf("sel").find("expected a comparison, IN or BETWEEN"), std::string::npos);
+  EXPECT_NE(ErrOf("sel >").find("expected a number after a comparison"), std::string::npos);
+  EXPECT_NE(ErrOf("sel ! 1").find("expected '!='"), std::string::npos);
+  EXPECT_NE(ErrOf("sel <> 1").find("got '>'"), std::string::npos);
   EXPECT_NE(ErrOf("AND sel = 1").find("column 1"), std::string::npos);
 }
 
