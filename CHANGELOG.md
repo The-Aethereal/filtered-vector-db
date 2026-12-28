@@ -46,6 +46,10 @@ the full history.
 
 ### Faster
 
+- **One paper question: 8.8 s -> 5 ms** through the website, which loads the model and the database once. `ask.py` without a
+  question does the same in a terminal.
+- **Better answers from `auto` on clustered data** at about the same speed: lowest recall of any filter 0.60 -> 0.88, never
+  clearly worse than the exact scan (ADR 0018). Unchanged on SIFT and arXiv.
 - **Searches run during `Checkpoint()` and `Compact()`.** Compacting 40,000 x 64-d vectors stalled a search for 12.6 s; the
   slowest search is now under 0.1 s. Writes still wait (ADR 0016).
 - `InsertBatch` shares one fsync between many inserts (ADR 0017).
