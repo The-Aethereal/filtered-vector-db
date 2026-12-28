@@ -1,7 +1,6 @@
 # v1.1 plan
 
-**Ready to release** (29 December 2026): the site and the engine on the branch `v1.1`. All stages are done. `main` and the contest entry v1.0.1 are
-untouched until the pull request is merged. Prompt findings are numbered F1 to F13.
+**Ready to release** (29 December 2026): the site and the engine. All stages are done. Released as v1.1.0, now also the contest entry. Prompt findings are numbered F1 to F13.
 
 Checked on the final code: debug, ASan, TSan and Clang; the bug hunt; 180 `kill -9` runs with 16,025 acknowledged operations and 6,000 simulated power losses
 without a violation; 1,000 simulated visitors for ten minutes without an error; a start from a fresh clone; the Docker image.
@@ -11,8 +10,8 @@ without a violation; 1,000 simulated visitors for ten minutes without an error; 
 **The site**
 - Not tested on a rented host, through a real network, or on a real phone. On one CPU of this laptop with 1 GB, 1,000 visitors got no error, but a
   rented CPU is slower: run `python -m web.loadtest --url ...` against your host first.
-- It speaks HTTP only. The host's proxy must add HTTPS, and `VECDB_WEB_PROXIES` must be the number of proxies: with 0 behind a proxy, all visitors share
-  one limit.
+- It speaks HTTP only. The host's proxy must add HTTPS, and the site must be told where the visitor's address is
+  (`web/README.md`, "Put it online"); otherwise all visitors share one limit.
 - One process, one machine. A restart takes about 1 s (3 s with 100,000 papers); during it the site is down.
 - 9,762 papers by default (100,000 if you build that set) and no new ones. For a rare subject the closest paper may not be close.
 - The language model understands English only. The reading list lives in the browser: another device or cleared data starts empty.

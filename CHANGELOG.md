@@ -12,7 +12,7 @@ the full history.
 
 ## [Unreleased]
 
-## [1.1.0] - not tagged yet
+## [1.1.0] - 2026-12-29
 
 Databases made by 1.0.x open as before and give the same results.
 

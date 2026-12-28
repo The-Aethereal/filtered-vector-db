@@ -6,11 +6,11 @@
 **Gate status:** Gates 0–3 all PASS (Gate 3 reproduced 2026-12-21; second machine 2026-12-26)
 
 ## Now
-v1.1 is finished on the branch `v1.1`; its pull request to `main` waits for the human. v1.0.1 stays the contest entry until then.
+v1.1.0 is released and is the contest entry (decided 2026-12-29).
 What was done and the known problems: docs/V1_1_PLAN.md.
 
 ## Next
-- Human: decide whether v1.1 replaces v1.0.1 as the contest entry; VectorForge submission (deadline 2027-01-20).
+- Human: put the site online (web/README.md, "Put it online"); VectorForge submission (deadline 2027-01-20).
 
 ## Day checklist
 - [x] Gate 3 REPRODUCED (2026-12-21): recall Δ 0.0000 on all 6 reference points, QPS within ±16 %
