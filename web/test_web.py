@@ -137,6 +137,17 @@ class Tests(unittest.TestCase):
             now[0] += 1
             self.assertEqual([r.wait("campus", c) for c in [1] * 95 + [8] * 5], [0] * 100)
 
+    def test_a_pause_of_five_seconds_refuses_nobody(self):
+        go, s = threading.Event(), self.server.app.state.searcher  # 1,000 visitors send 500 requests in 5 s
+        with unittest.mock.patch.object(s, "search", lambda **kw: go.wait(30) and {}), \
+                concurrent.futures.ThreadPoolExecutor(500) as pool:
+            asked = [pool.submit(self.post, "/api/search", {"text": "x"}) for _ in range(500)]
+            until = time.monotonic() + 20
+            while self.server.app.state.waiting < 500 and not any(f.done() for f in asked) and time.monotonic() < until:
+                time.sleep(0.01)
+            go.set()
+            self.assertEqual({f.result()[0] for f in asked}, {200})
+
     def test_bad_input_gets_a_clear_error(self):
         good = {"text": "x"}
         cases = [b"", b"{", b"[]", b"null", b"1", b"\xff\xfe", b"[" * 3000, {}, {"text": ""}, {"text": "  "}, {"text": 5},
