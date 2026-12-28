@@ -34,13 +34,13 @@ Stage 2, settings and CLI
 
 Stage 3, website
 - [x] F11a search statistics, `ef` and settings in C and Python (F10) · F13 limit on `k`
-- [ ] sample dataset, embedding without PyTorch · HTTP API, limits, error messages
-- [ ] interface: first screen, examples, strategy comparison, find similar, how it works, limits
-- [ ] getting-started steps and daily set · next-day return, counted without identifying anyone
+- [x] sample dataset, embedding without PyTorch · HTTP API, limits, error messages
+- [x] interface: first screen, examples, strategy comparison, find similar, how it works, limits
+- [x] getting-started steps and daily set · next-day return, counted without identifying anyone
 - [ ] Docker, deployment notes · load test (1,000 users, 10 minutes)
 
 Stage 4, bug hunt
-- [ ] `docs/BUG_HUNT.md`: API, CLI, C, Python, site; kill, full disk, double open, search against exact scan
+- [x] `docs/BUG_HUNT.md`: API, CLI, C, Python, site; kill, full disk, double open, search against exact scan
 
 Stage 5, competitors
 - [ ] `docs/COMPETITOR_REVIEWS.md` · one pull request per shared complaint · section on the site

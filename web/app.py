@@ -236,11 +236,11 @@ async def paper(request):
 
 @endpoint(cost=1)
 async def find(request):
-    """The number of the paper with this arXiv id (the map knows papers by that id)."""
+    """The paper with this arXiv id. Links and the map use that id: our numbers change with the collection."""
     i = await on_thread(request.app.state, request.app.state.searcher.find, request.path_params["arxiv_id"])
     if i is None:
         raise BadRequest("This paper is not in the collection.")
-    return {"id": i}
+    return (await on_thread(request.app.state, request.app.state.searcher.papers, [i]))[0]
 
 
 @endpoint(cost=2)

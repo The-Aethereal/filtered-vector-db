@@ -220,7 +220,7 @@ class Tests(unittest.TestCase):
         self.assertEqual((status, json.loads(data)["arxiv_id"]), (200, self.rows[3][0]["arxiv_id"]))
         self.assertEqual(h["cache-control"], "no-store")
         status, _, data = self.server.ask("GET", "/api/find/" + self.rows[3][0]["arxiv_id"])
-        self.assertEqual(json.loads(data), {"id": 3})
+        self.assertEqual((json.loads(data)["id"], json.loads(data)["title"]), (3, build.plain(self.rows[3][0]["title"])))
         self.assertEqual(self.server.ask("GET", "/api/find/nope")[0], 400)
 
     def test_visits_count_days_and_nothing_else(self):
