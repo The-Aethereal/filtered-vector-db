@@ -1,7 +1,7 @@
 # The paper search site, complete: engine, sample papers and language model.
 #   docker build -f web/Dockerfile -t vecdb-site . && docker run --rm -p 8000:8000 vecdb-site
 FROM ubuntu:24.04 AS engine
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ git ninja-build python3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates cmake g++ ninja-build \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY CMakeLists.txt CMakePresets.json ./

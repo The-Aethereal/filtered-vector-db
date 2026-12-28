@@ -14,7 +14,7 @@ set(VECDB_SANITIZE "" CACHE STRING "Sanitizer: '', 'address' (ASan+UBSan) or 'th
 include(cmake/Warnings.cmake)
 include(cmake/Sanitizers.cmake)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)  # libvecdb_c.so links the static core + CRoaring
-include(cmake/Dependencies.cmake)   # GoogleTest, Google Benchmark, CRoaring (FetchContent)
+include(cmake/Dependencies.cmake)   # GoogleTest, Google Benchmark, CRoaring
 
 # ---- core library (grows module by module: core, distance, index, meta, storage, query, db) ----
 add_library(vecdb_core
