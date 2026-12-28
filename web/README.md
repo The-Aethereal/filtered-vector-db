@@ -25,21 +25,41 @@ docker run --rm -p 8000:8000 vecdb-site
 
 ## Put it online
 
-Any host that runs a container works (a small virtual machine, Fly.io, Railway, Render, Google Cloud Run with one instance).
-It needs **one** instance, because the engine allows one process per database, and 512 MB of memory for the sample or 1 GB
-for 100,000 papers.
+### On Railway (simplest)
+
+`railway.json` in the repository tells Railway how to build and check the site. Prices and limits are from its documentation of 29 December 2026.
+
+1. Sign in at railway.com with GitHub. A new account gets a 30-day trial without a card. Afterwards the free plan lets the site sleep when nobody
+   uses it, and the next visitor waits for it to start; the Hobby plan (5 dollars a month) keeps it awake.
+2. **New Project → GitHub repo →** this repository, branch `main`, **Add variables**: `VECDB_WEB_IP_HEADER` = `X-Real-IP`. Deploy.
+3. **Settings:** one replica, serverless off, the region nearest to your visitors.
+4. **Settings → Networking → Generate Domain.** That address has HTTPS.
+5. To keep the visit counts across updates, attach a volume at `/state` and add the variable `RAILWAY_RUN_UID` = `0` (volumes belong to root).
+6. Check it as below. Every push to `main` that touches the site or the engine deploys again.
+
+### On any other host
+
+Any host that runs a container works. It needs **one** instance, because the engine allows one process per database, and 512 MB of memory
+for the sample or 1 GB for 100,000 papers.
 
 1. Build and run the image as above. `PORT` is respected.
 2. Put HTTPS in front. Most hosts do it for you; on your own machine use Caddy: `caddy reverse-proxy --from
    papers.example.org --to :8000`.
-3. Set `VECDB_WEB_PROXIES=1` if exactly one proxy is in front (2 for two, and so on). Otherwise every visitor looks like the
-   proxy and shares one rate limit. Leave it at 0 if there is none: the header it reads can be forged.
+3. Tell the site where the visitor's address is, otherwise everybody shares one rate limit. If the host documents a header that it always sets itself,
+   name it in `VECDB_WEB_IP_HEADER`. If it uses `X-Forwarded-For`, set `VECDB_WEB_PROXIES` to the number of proxies (Caddy alone: 1).
+   Set neither without a proxy: visitors could forge the header.
 4. Keep `/state` on a volume, so that the visit counts survive an update: `-v site-state:/state`.
-5. Check: `curl https://your-site/healthz` answers `{"ok":true,...}`; search once; open the page on a phone.
-6. The next day: `docker exec <container> /venv/bin/python -m web.visits /state/visits.json` shows how many came back.
 
-The page links to documents on the branch `v1.1`, because `main` does not have them yet. After merging, replace
-`/blob/v1.1/` with `/blob/main/` in `static/index.html`.
+### Check it
+
+```bash
+curl https://your-site/healthz                                                   # {"ok":true,"papers":9762}
+python3 -m web.loadtest --url https://your-site --users 100 --minutes 1          # then 1000 users, 10 minutes
+```
+
+Search once on a phone, too. The load test must end with "errors: none". Its times include the network and a new connection for each request;
+"network" in the first line is what that alone costs. The next day, inside the container, `/venv/bin/python -m web.visits /state/visits.json` shows
+how many visitors came back.
 
 To update, build the new image and restart: starting takes about a second, and nothing but `/state` needs to be kept.
 
@@ -49,7 +69,8 @@ To update, build the new image and restart: starting takes about a second, and n
 | `VECDB_WEB_DATA` | `web/var/sample` | directory made by `web.build` |
 | `VECDB_WEB_MODEL` | `web/var/model` | directory made by `web.embed` |
 | `VECDB_WEB_STATE` | `web/var/state` | where the visit counts are kept |
-| `VECDB_WEB_PROXIES` | 0 | trusted proxies in front |
+| `VECDB_WEB_PROXIES` | 0 | trusted proxies in front that add to `X-Forwarded-For` |
+| `VECDB_WEB_IP_HEADER` | none | header in which the host puts the visitor's address |
 | `VECDB_WEB_RATE`, `VECDB_WEB_BURST` | 300, 900 | requests per second and at once, per address (a comparison counts as 8). High on purpose: a whole campus can share one address, and 1,000 active visitors need about 140 |
 | `VECDB_WEB_THREADS` | up to 8 | searches that run at the same time |
 | `VECDB_WEB_QUEUE` | 1024 | requests that may wait before the site answers "busy": what 1,000 active visitors send in ten seconds |
@@ -87,6 +108,7 @@ docker run --rm -p 8000:8000 -v "$PWD/web/var/full:/data" -e VECDB_WEB_DATA=/dat
 | | searches | median | 95 % under | 99 % under | slowest |
 |---|---|---|---|---|---|
 | 100,000 papers, ten minutes | 57,128 (and 2,887 comparisons) | 3.9 ms | 6.9 ms | 9.7 ms | 43 ms |
+| Docker with 1 CPU and 0.5 GB behind an HTTPS proxy, bundled papers, 40 s | 2,863 | 8.3 ms | 80 ms | 104 ms | 187 ms |
 | Docker with 1 CPU and 1 GB, bundled papers, 40 s | 2,892 | 3.6 ms | 7.9 ms | 32 ms | 102 ms |
 | Docker with 1 CPU and 1 GB, 100,000 papers, 40 s | 2,819 | 6.3 ms | 396 ms | 594 ms | 680 ms |
 

@@ -164,7 +164,8 @@ def endpoint(cost):
     def wrap(handler):
         async def run(request):
             s = request.app.state
-            who = client_of(request.client and request.client.host, request.headers.get("x-forwarded-for"), s.proxies)
+            peer = (s.ip_header and request.headers.get(s.ip_header)) or (request.client and request.client.host)
+            who = client_of(peer, request.headers.get("x-forwarded-for"), s.proxies)
             wait = s.limiter.wait(who, cost) if cost else 0
             if wait:
                 return error(429, "too_many_requests", "That was a lot of requests. Please try again in a moment.",
@@ -355,6 +356,7 @@ def make_app(data_dir, model_dir=embed.DEFAULT_DIR, state_dir=None, rate=None, b
         s.visits = Visits(os.path.join(state_dir, "visits.json"))
         s.limiter = RateLimiter(rate or env_int("VECDB_WEB_RATE", 300), burst or env_int("VECDB_WEB_BURST", 900))
         s.proxies = env_int("VECDB_WEB_PROXIES", 0)
+        s.ip_header = os.environ.get("VECDB_WEB_IP_HEADER")
         threads = env_int("VECDB_WEB_THREADS", min(8, os.cpu_count() or 2))
         s.pool = anyio.CapacityLimiter(threads)
         s.waiting, s.max_waiting = 0, env_int("VECDB_WEB_QUEUE", 1024)
