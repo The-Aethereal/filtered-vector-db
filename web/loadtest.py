@@ -41,7 +41,7 @@ async def user(i, a, host, port, end, out):
                 status, _ = await request(host, port, *what)
         except (OSError, TimeoutError, IndexError, ValueError) as e:
             status = type(e).__name__
-        out[kind].append((time.perf_counter() - t, status))
+        out[kind].append((time.perf_counter() - t, status, t))
 
     await asyncio.sleep(rng.uniform(0, a.every))
     for path in ("/", "/style.css", "/app.js", "/map.json", "/api/info"):
@@ -73,18 +73,20 @@ async def main():
     _, raw = await request(host, port, "GET", "/healthz")
     a.papers = json.loads(raw.split(b"\r\n\r\n", 1)[1])["papers"]
     out = collections.defaultdict(list)
-    t0 = time.monotonic()
+    t0, start = time.monotonic(), time.perf_counter()
     await asyncio.gather(*(user(i, a, host, port, t0 + a.minutes * 60, out) for i in range(a.users)))
     took = time.monotonic() - t0
     print("%d users, %d papers, %.1f minutes" % (a.users, a.papers, took / 60))
     failed = 0
     for kind, rows in sorted(out.items()):
-        ms = sorted(t * 1000 for t, _ in rows)
-        bad = collections.Counter(s for _, s in rows if s != 200)
+        ms = sorted(t * 1000 for t, _, _ in rows)
+        bad = collections.Counter(s for _, s, _ in rows if s != 200)
         failed += sum(bad.values())
         at = lambda q: ms[min(len(ms) - 1, int(q * len(ms)))]  # noqa: E731
         print("%-8s %7d requests %6.1f/s   median %6.1f  p95 %6.1f  p99 %6.1f  worst %7.1f ms   errors: %s"
               % (kind, len(ms), len(ms) / took, at(.5), at(.95), at(.99), ms[-1], dict(bad) or "none"))
+    late = collections.Counter(int(when - start) // 5 * 5 for rows in out.values() for t, s, when in rows if t > .5 or s != 200)
+    print("over 500 ms or refused, by second of the test:", dict(sorted(late.items())) or "none")
     raise SystemExit(1 if failed else 0)
 
 
