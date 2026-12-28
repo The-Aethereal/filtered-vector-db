@@ -29,6 +29,8 @@ the full history.
 
 - **A NUL character no longer cuts a filter or an attribute name short in Python**, and a filter that is not text is refused
   instead of ignored. Wrong argument types raise `VecDBError` with an explanation.
+- **A fresh clone builds without Git access to GitHub.** Dependencies are small downloads with checksums (1.6 MB for CRoaring instead of
+  a 300 MB repository). Before, a Git set up for SSH made the first build wait forever (ADR 0019).
 - **The CLI refuses flags it does not know.** `--filtr` used to search without a filter.
 
 ### Added

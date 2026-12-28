@@ -22,6 +22,4 @@ Checkpoint and `Compact()` block searches (0.8 s and 8.4 s at 40k x 64-d); `ef` 
 Human only: VectorForge submission form by **2027-01-20**; a narrated video only if wanted (`docs/DEMO_VIDEO.md`).
 
 ## Pitfalls
-- A global git `insteadOf` rule that rewrites https GitHub URLs to ssh makes FetchContent hang if ssh to GitHub is not set up. Use a separate `GIT_CONFIG_GLOBAL`.
-- CRoaring writes into its source directory at configure time: don't share one `FETCHCONTENT_SOURCE_DIR_ROARING` between builds configured at the same moment.
 - The power-loss tests wait on fsync, not CPU: a full `check.sh` takes several minutes on a busy disk. `CTEST_PARALLEL_LEVEL=5` helps.

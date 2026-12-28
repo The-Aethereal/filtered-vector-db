@@ -13,10 +13,10 @@ while [ $# -gt 0 ]; do
     *) sed -n '2,4s/^# //p' "$0"; exit 2 ;;
   esac
 done
-need() { command -v "$1" >/dev/null || { echo "run_site.sh needs $1. On Ubuntu: sudo apt install build-essential cmake ninja-build git python3-venv" >&2; exit 1; }; }
+need() { command -v "$1" >/dev/null || { echo "run_site.sh needs $1. On Ubuntu: sudo apt install build-essential cmake ninja-build python3-venv" >&2; exit 1; }; }
 PY=web/var/venv/bin/python
 if [ -z "${VECDB_LIB:-}" ]; then
-  need cmake; need ninja; need git; need python3
+  need cmake; need ninja; need python3
   echo "building the engine (a minute or two the first time) ..."
   cmake --preset release -DVECDB_BUILD_TESTS=OFF -DVECDB_BUILD_BENCH=OFF >web-build.log 2>&1 \
     && cmake --build --preset release --target vecdb_c >>web-build.log 2>&1 \
