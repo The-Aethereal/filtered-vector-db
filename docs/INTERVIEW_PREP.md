@@ -23,6 +23,8 @@ Headline numbers (i9-13900H laptop, WSL2, GCC 13.3, AVX2, one pinned core; READM
   power loss 1,000 × 2 sync policies, 0 violations; Gates 0–3 PASS.
 - Sync: EveryRecord 449 ins/s, EveryN(32) 8,184, None 15,069. Threads 1/2/4/8: 11.0k / 21.4k /
   36.5k / 46.0k QPS. SIMD kernels 9–10×, end to end build 20.9 → 13.9 s, QPS 7,354 → 9,612.
+- v1.1 (`results/v1.1/README.md`): one paper question 8.8 s → 4.8 ms; slowest search during a compaction 12.6 s → 0.06 s;
+  delete with 40,000 distinct values 0.43 → 0.002 ms; 30,000 simulated power losses and 400 `kill -9` runs, 0 violations.
 - Snapshot SIFT1M (627 MiB) loads in 1.6 s, peak RSS 1.05× the file.
 - Profile before SIMD: **`l2_sq_scalar` = 80.25 % of time** (90 % of instructions in callgrind);
   `search_layer` 18.3 %.
@@ -160,7 +162,7 @@ thresholds on one dataset: validate on a held-out dataset/filters.
 **Q19. How do deletes interact with filtering?**
 Deletes are tombstones: pass = filter AND NOT tombstones. Deleted nodes stay in the graph as stepping
 stones. Lots of deletes damage connectivity the same way a low-selectivity filter does, so
-`Compact()` rebuilds the index without tombstones (it blocks writes during the rebuild).
+`Compact()` rebuilds the index without tombstones; searches go on meanwhile, writes wait (Q45).
 
 ---
 
@@ -193,10 +195,12 @@ measurement: building the per-query bitset element by element was O(|S|), up to 
 s = 100 % on SIFT1M, more than the search; bulk `roaring_bitmap_to_bitset` made graph strategies up
 to 25× faster, and Post needs no bitset at all.
 
-**Q25. How would you handle range filters (price < 100)?**
-Equality bitmaps do not cover ranges. Options: bit-sliced indexes, a sorted column with binary
-search to a NodeId bitmap, or bucketed bitmaps. We scoped to equality on integer attributes plus
-boolean combinations (AND/OR/NOT); say that honestly.
+**Q25. How do range filters (price < 100) work?**
+Two ways to the same exact set (`MetadataStore::eval_range`). Few distinct values in the range: union their bitmaps.
+Many (a price, a timestamp): one branch-free pass over the column. The switch is at about one value per 256 rows, because finding
+and merging one tiny bitmap costs about as much as comparing 256 numbers **[measured: results/v1.1]**. Attention: a
+missing attribute reads as 0 in the column, so value 0 always comes from its bitmap. For much larger data: a sorted column or a
+bit-sliced index.
 
 ---
 
@@ -253,10 +257,12 @@ data and un-synced directory ops; that is what `FaultInjectionEnv` simulates in-
 (synced prefix + random prefix of unsynced bytes). You need both: real kill for the real syscalls,
 simulation for the data-loss cases a laptop cannot trigger.
 
-**Q35. How would group commit change throughput and latency?**
-Batch many writers' records into one fsync: throughput goes up by roughly the batch factor since
-fsync dominates; per-request latency goes up a little (wait for the batch) but p99 under load
-usually improves. We currently fsync per record (simple, correct); `SyncPolicy` is the knob for it.
+**Q35. What does a batch insert change, and is it atomic?**
+`InsertBatch` writes one ordinary log record per item and fsyncs once, so the fsync is shared: 136-161 inserts/s one by one,
+2,200-3,300 in batches of 32, 4,200 in batches of 256 **[measured]**. After that the graph insert dominates. It is not atomic: a
+crash in the middle leaves the first items in order, never a hole, because the log is replayed until its torn end. Atomicity would
+need a commit record and a format change; repeating the batch is safe, because existing ids are reported. Group commit *across*
+callers is the next step and only pays with many writers.
 
 ---
 
@@ -289,7 +295,9 @@ distances to the original.
 
 **Q41. How long does recovery take, and how would you speed it up?**
 Snapshot load is mostly sequential read; WAL replay re-inserts into HNSW, which is the expensive part
-(build cost per record). Checkpoint more often (bounded WAL), or store graph edges in the WAL.
+(build cost per record): 7.9 s for 40,000 vectors against 0.10 s from a snapshot **[measured]**. So a checkpoint starts by
+itself after 10,000 writes and a quarter of the vector count: the log stays short, and the total work of rewriting
+snapshots stays proportional to the writes. Another option is to store graph edges in the WAL.
 Measured: the SIFT1M snapshot (627 MiB) loads in 1.6 s with peak RSS 1.05× the file; replaying 100k
 inserts took 16.2 s in the Gate 3 run (34.6 s in the first Gate 1 run, before SIMD).
 
@@ -308,19 +316,24 @@ writers hold and new readers pass through first). Read-only scaling at ef=100: 1
 
 **Q43. Why must Checkpoint take the writer mutex first?**
 So no write is logged-but-unapplied (or applied-but-unlogged) while the snapshot is read:
-the snapshot's `last_lsn` must match exactly the state it contains. Taking the shared lock only
-would allow a writer to append a record between reading state and recording LSN.
+the snapshot's `last_lsn` must match exactly the state it contains. And because only the holder of
+`writer_mutex` may change the state, it can read all of it without the state lock, next to searches.
 
 **Q44. What breaks with concurrent writers?**
 HNSW insert mutates neighbour lists of many nodes (back-links, shrink), the WAL needs a total order
 (LSN order must equal apply order, or replay diverges), and ids must be unique. So: one writer,
 many readers. Scaling writes would need per-node locks (like hnswlib) and a defined order.
 
-**Q45. How do you allow readers during snapshotting?**
-Not done: Checkpoint (and `Compact`) take the exclusive state lock, so searches stall while a
-snapshot is written. Options: hold only the shared lock while serialising (blocks writers only),
-copy-on-write / fork-style snapshot, or a versioned structure. For v1 the stall is acceptable and
-documented.
+**Q45. How do searches run during a checkpoint or a compaction?**
+Both hold only `writer_mutex` (ADR 0016). All in-memory state is one struct. A checkpoint just reads it. A compaction
+builds a second struct from the live vectors, writes *its* snapshot, and only then takes the state lock to swap two pointers. The
+snapshot is the commit point: if writing it fails, nothing in memory has changed. Before: a search waited 12.6 s for a compaction of
+40,000 vectors; now at most 0.06 s, with 165,000 searches finished meanwhile **[measured]**. Price: writes wait, and memory for two indexes.
+*Follow-up: why not let writes continue?* The rebuild would need a second log of changes to replay into the new index.
+
+**Q45b. How is that tested without depending on timing?**
+A fake file system holds the snapshot's fsync until 100 searches have returned (`MaintenanceTest`). If the lock were held, the test would
+hang, not flake.
 
 **Q46. How did you test it?**
 TSan preset (`CMakePresets.json`) on `ConcurrencyTest` (readers while a writer inserts, removes and
@@ -453,15 +466,16 @@ vector, which hurts filtered search more. Mention it before they do.
 ## 11. What would you do differently
 
 **Q66. Name three things.**
-(1) Group commit and a faster recovery path (WAL replay re-builds the graph). (2) Readers during
-checkpoint (copy-on-write) and finer-grained locking. (3) Filter-aware graph construction (ACORN) or
+(1) A faster recovery path: WAL replay rebuilds the graph. (2) Writes during a compaction, and more than one writer. (3) Filter-aware graph construction (ACORN) or
 filter-partitioned sub-indexes for anti-correlated workloads, which are scan-bound with one graph.
 Also: real (non-synthetic) attributes, quantisation (SQ8/PQ), a disk-resident index.
 
 **Q67. What was the most expensive mistake?**
 Have your own honest one. A good template: "We assumed X, measured Y, changed Z." Examples from the
 repo: simple neighbour selection gave 0.9861 recall, the heuristic 0.9958; or: we assumed global
-selectivity was enough for the planner, measured it up to 10.6× off, and added the local probe.
+selectivity was enough for the planner, measured it up to 10.6× off, and added the local probe. Or, the best one:
+we spent days on microseconds in the search while every question took 8.8 s, because the program around it started from zero each
+time (Q72).
 The "0.952 on SIFT1M" scare was a stale binary: record the commit with every number.
 
 ---
@@ -487,6 +501,35 @@ poor GPU fit (CAGRA is a GPU-native graph). Not worth it at single-node CPU scal
 Random reads dominate: put the top layers/entry points and compressed vectors in RAM, fetch full
 vectors for re-ranking, align nodes to pages, issue reads in parallel. The WAL/snapshot design would
 need page-based checkpointing rather than whole-graph snapshots.
+
+---
+
+## 12b. Questions about v1.1
+
+**Q72. Where was the 10x?**
+Not in the search. One paper question took 8.8 s; the vector search was 0.4 ms of it. The rest was starting PyTorch, loading the
+model and opening the database, for every question. A server that does this once answers in 4.8 ms, 1,842 times as fast **[measured]**.
+Lesson: profile what the user waits for, not the part you find interesting.
+
+**Q73. Why did the planner lose recall, and how do you know it is fixed?**
+It was tuned on SIFT only. On overlapping clusters it chose strict traversal although matches were no denser near the query
+than elsewhere; the filtered graph fell into islands and recall dropped to 0.60 while an exact scan cost the same. Now strict needs
+twice the global density (ADR 0018). Tuned on one set of queries, judged on another: 4 bad filters of 38 became 0, and SIFT results are identical.
+The first held-out check failed: 2 of 60 queries still went wrong. That is what held-out data is for.
+
+**Q74. Why does the database store its settings, and why keep a special case for old cosine databases?**
+Every tool had its own idea of them, and a wrong one gave wrong scores or another graph without an error (ADR 0015). The old command
+line tool stored normalised vectors as inner product. Converting them would change stored data and results; one flag keeps both
+bit-identical.
+
+**Q75. The site: why one process, and what if 1,000 people come from one address?**
+The engine allows one process per directory. Searches release Python's lock and run on 8 threads. The first load test refused
+students behind one campus address, because the limit was per address: now it is far above what 1,000 people need, and a bounded queue
+protects the server instead. No login, no cookies; return visits are counted as one word a day without an identifier.
+
+**Q76. How does the site find exact names if it searches by meaning?**
+It merges two rankings with reciprocal rank fusion: nearest vectors, and papers that contain every typed word. arXiv numbers went from 0 % to
+100 % found. A plain question rarely has all its words in one paper, so it is not affected.
 
 ---
 
@@ -542,7 +585,7 @@ On engineering: profiling showed 80 % of time in the scalar distance function, s
 kernels with runtime dispatch. For durability we built a fault-injection file layer that simulates
 power loss and failed fsyncs, and tested crash recovery with it and with real kill -9.
 
-What I'd do next: group commit, readers during checkpoint, and sharding."
+What I'd do next: updates without re-sending the vector, quantisation, and sharding."
 (All numbers are from the final README; re-check before saying them.)
 
 ### 5-minute pitch (structure with timings)
@@ -561,8 +604,8 @@ What I'd do next: group commit, readers during checkpoint, and sharding."
 6. **Performance and testing (45 s).** perf: 80 % in L2; AVX2 kernels 9-10× (end to end 1.3-1.5×); Amdahl
    caveat; FaultInjectionEnv; kill -9 (500 + 20 runs, 0 lost); sanitizers; equal-recall
    benchmarking; planner within 0.75-0.98 of best, up to 152× brute.
-7. **Limits and next steps (20 s).** Single writer, whole-graph snapshots, equality filters only,
-   synthetic attributes; next: group commit, sharding/WAL-shipping replication.
+7. **Limits and next steps (20 s).** Single writer, whole-graph snapshots, numeric attributes only,
+   one value per attribute; next: quantisation, sharding/WAL-shipping replication.
 8. **Close (10 s).** Offer to dive into any part: "happy to go deep on the WAL reader rule or the
    percolation analysis".
 
