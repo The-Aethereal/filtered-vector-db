@@ -120,6 +120,13 @@ while reading does not rename.
 6. If that fails too, `Open` returns the error (Corruption). It never opens with silently missing data.
 7. A new WAL segment (or the truncated newest one) is opened for appending at `last_lsn + 1`.
 
+## Backups
+
+A snapshot never changes once it has its final name and holds everything (settings included), so copying the newest
+`snap-*.bin` and `vecdb.meta` gives a complete database, also while the original is in use. `vecdb backup --dir D --to E` does that
+and then opens the copy, which checks every checksum. It contains the state of the last checkpoint: run `Checkpoint()` first
+to include the latest writes. Copying a whole directory is safe only while no program has it open.
+
 ## 6. What is NOT guaranteed
 
 * **Real power loss, out-of-order persistence.** Real disks and filesystems may persist unsynced

@@ -47,6 +47,8 @@ Maintain
   vecdb stats      --dir D      settings, vector counts, files
   vecdb checkpoint --dir D      write a snapshot, so the next open is fast
   vecdb compact    --dir D      also drop deleted vectors from the index
+  vecdb backup     --dir D --to E   copy the last checkpoint to the new directory E; works while
+                                    another program has D open, and leaves D alone
 
   vecdb --help | --version
 
@@ -357,6 +359,41 @@ int CmdCheckpoint(const Args& a, bool compact) {
   return 0;
 }
 
+// A snapshot is complete once it has its final name, and nothing changes it afterwards, so it can
+// be copied without the lock. Retention may delete it meanwhile: then the next newer one is used.
+int CmdBackup(const Args& a) {
+  const std::string dir = a.need("dir"), to = a.need("to");
+  auto rs = VecDB::ReadSettings(dir);
+  if (is_error(rs)) Fail(std::get<Status>(rs).ToString());
+  std::error_code ec;
+  if (fs::exists(to, ec)) Fail(to + " already exists");
+  if (!fs::create_directories(to, ec)) Fail("cannot create " + to + ": " + ec.message());
+  std::string snap;
+  for (int attempt = 0; attempt < 5 && snap.empty(); ++attempt) {
+    std::string newest;
+    for (const auto& e : fs::directory_iterator(dir)) {
+      const std::string n = e.path().filename().string();
+      if (n.rfind("snap-", 0) == 0 && n.ends_with(".bin")) newest = std::max(newest, n);
+    }
+    if (newest.empty()) break;
+    if (fs::copy_file(fs::path(dir) / newest, fs::path(to) / newest,
+                      fs::copy_options::overwrite_existing, ec))
+      snap = newest;
+  }
+  if (snap.empty()) {
+    fs::remove_all(to, ec);
+    Fail("no snapshot in " + dir + " to copy: run 'vecdb checkpoint' first");
+  }
+  if (fs::exists(fs::path(dir) / "vecdb.meta"))
+    fs::copy_file(fs::path(dir) / "vecdb.meta", fs::path(to) / "vecdb.meta");
+  Options o;  // opening it checks every checksum
+  o.dir = to;
+  const DbStats st = OpenDb(o)->stats();
+  std::printf("backed up %llu vectors, as of the last checkpoint, to %s\n",
+              static_cast<unsigned long long>(st.live), to.c_str());
+  return 0;
+}
+
 int CmdStats(const Args& a) {
   const std::string dir = a.need("dir");
   auto rs = VecDB::ReadSettings(dir);
@@ -432,7 +469,8 @@ int main(int argc, char** argv) {
       {"delete", {"dir", "id"}},
       {"stats", {"dir"}},
       {"checkpoint", {"dir"}},
-      {"compact", {"dir"}}};
+      {"compact", {"dir"}},
+      {"backup", {"dir", "to"}}};
   const auto known = kFlags.find(cmd == "load-fvecs" || cmd == "build" ? "load" : cmd);
   if (known == kFlags.end()) Usage("unknown subcommand '" + cmd + "'");
   for (const auto& [flag, values] : a.kv)
@@ -445,5 +483,6 @@ int main(int argc, char** argv) {
   if (cmd == "checkpoint") return CmdCheckpoint(a, false);
   if (cmd == "compact") return CmdCheckpoint(a, true);
   if (cmd == "stats") return CmdStats(a);
+  if (cmd == "backup") return CmdBackup(a);
   Usage("unknown subcommand '" + cmd + "'");
 }
