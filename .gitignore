@@ -18,3 +18,5 @@ compile_commands.json
 *.pub
 snaps/
 results/repro/
+web/var/
+web-build.log

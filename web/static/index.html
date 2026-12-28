@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paper search: find research by describing it</title>
+<meta name="description" content="Describe an idea in your own words and find research papers about it. Free, no account.">
+<meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111a1c" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to search</a>
+<header class="top">
+  <a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="icon.svg#mark"/></svg>Paper search</a>
+  <nav aria-label="About this site">
+    <a href="#how">How it works</a><a href="#numbers">Results</a><a href="#limits">Limits</a>
+    <a href="https://github.com/The-Aethereal/filtered-vector-db" rel="noopener">Source code</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" aria-labelledby="headline">
+  <div class="ask">
+    <h1 id="headline">Find research papers by describing them.</h1>
+    <p class="lead">Write an idea in your own words. You get the papers closest in meaning,
+      out of <span id="count">thousands</span> from arXiv, even if they use different words.</p>
+    <form id="form" role="search">
+      <label for="text" class="visually-hidden">Describe what you want to read about</label>
+      <div class="field">
+        <input id="text" name="text" type="search" maxlength="300" autocomplete="off" enterkeyhint="search"
+               placeholder="for example: teaching robots to pick up objects">
+        <button type="submit" class="primary">Search</button>
+      </div>
+      <fieldset class="narrow">
+        <legend class="visually-hidden">Narrow the search</legend>
+        <label>Topic <select id="topic"><option value="">All topics</option></select></label>
+        <label>From <select id="from"><option value="">any year</option></select></label>
+        <label>to <select id="to"><option value="">today</option></select></label>
+      </fieldset>
+    </form>
+    <div class="examples" aria-label="Examples"><span>Try one:</span><ul id="examples"></ul></div>
+  </div>
+  <figure class="map">
+    <canvas id="map" aria-hidden="true"></canvas>
+    <p id="map-tip" class="map-tip" hidden></p>
+    <figcaption>Every dot is a paper. Papers about similar things sit close together. <span class="mouse">Click one to see
+      its neighbours.</span><span class="touch">Tap one to see its neighbours.</span><span id="map-key" class="key"></span></figcaption>
+  </figure>
+</section>
+
+<section id="start" class="start" aria-labelledby="start-title" hidden>
+  <div class="start-head">
+    <h2 id="start-title">Get started</h2>
+    <progress id="start-bar" max="5" value="0" aria-labelledby="start-title"></progress>
+    <span id="start-count"></span>
+    <button id="start-hide" type="button" class="quiet">Hide</button>
+  </div>
+  <ol id="steps"></ol>
+</section>
+
+<section id="found" aria-labelledby="found-title" hidden>
+  <div class="found-head">
+    <h2 id="found-title" tabindex="-1"></h2>
+    <button id="follow" type="button" class="secondary" hidden></button>
+  </div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <div id="why" class="why" hidden></div>
+  <div id="compare" class="compare" hidden></div>
+  <ol id="results" class="papers"></ol>
+</section>
+
+<section id="today" aria-labelledby="today-title" hidden>
+  <h2 id="today-title">Your five for today</h2>
+  <p id="today-about"></p>
+  <ul id="topics" class="chips" aria-label="Searches you follow"></ul>
+  <ol id="today-list" class="papers"></ol>
+</section>
+
+<section id="saved" aria-labelledby="saved-title" hidden>
+  <div class="found-head"><h2 id="saved-title">Your reading list</h2>
+    <button id="export" type="button" class="secondary">Download for a bibliography (.bib)</button></div>
+  <ol id="saved-list" class="papers"></ol>
+</section>
+
+<section class="about" aria-labelledby="about-title">
+  <h2 id="about-title">Under the hood</h2>
+  <p>This site is the demo of a small database that a team of students wrote from scratch. Open what interests you.</p>
+
+  <details id="how"><summary>How it works</summary>
+    <p><b>Meaning becomes position.</b> A small language model turns each paper into 384 numbers. Papers about similar
+      things get similar numbers, so “closest in meaning” becomes “nearest point”.</p>
+    <p><b>A map avoids measuring everything.</b> The database links each paper to some of its neighbours. A search starts
+      somewhere and keeps stepping to whichever neighbour is closer to your question, so it measures about a thousand papers instead
+      of all of them. The method is called HNSW.</p>
+    <p><b>Filters make it hard.</b> If you only want papers from one topic, most neighbours on the map are useless. There
+      are four ways to deal with that, and each one is the best in some situations and the worst in others:</p>
+    <dl>
+      <dt>Check every match</dt><dd>Measure all papers that pass the filter. Never misses, slow when many pass. <i>(pre-filter)</i></dd>
+      <dt>Search, then filter</dt><dd>Ignore the filter, find extra papers, drop the ones that fail. <i>(post-filter)</i></dd>
+      <dt>Step only on matches</dt><dd>Follow only links to papers that pass. Fast, but can get stuck. <i>(strict traversal)</i></dd>
+      <dt>Step on everything, keep matches</dt><dd>Walk through any paper, keep those that pass. <i>(permissive traversal)</i></dd>
+    </dl>
+    <p>A <b>planner</b> looks at how many papers pass and how many do so near your question, then picks one. After a search,
+      “Compare all four” runs the same question every way, so you can see whether it chose well.</p>
+    <p><a href="https://github.com/The-Aethereal/filtered-vector-db/blob/main/docs/DESIGN.md" rel="noopener">The full design</a></p>
+  </details>
+
+  <details id="numbers"><summary>Results: how fast and how accurate</summary>
+    <p>Measured on one laptop core, with the exact answer as the reference. On 100,000 arXiv papers and 1,000 test questions:</p>
+    <div class="scroll"><table>
+      <thead><tr><th scope="col">Filter</th><th scope="col">Papers that pass</th><th scope="col">True top 10 found</th><th scope="col">Our planner</th><th scope="col">Checking all</th></tr></thead>
+      <tbody>
+        <tr><td>none</td><td>100,000</td><td>99.6 %</td><td>0.31 ms</td><td>11.3 ms</td></tr>
+        <tr><td>2022 or later</td><td>48,733</td><td>99.1 %</td><td>0.33 ms</td><td>8.2 ms</td></tr>
+        <tr><td>machine learning</td><td>8,302</td><td>98.6 %</td><td>0.96 ms</td><td>0.97 ms</td></tr>
+      </tbody></table></div>
+    <p>When few papers pass a filter, checking them all is already fast, and the planner gains nothing. That is expected.
+      <a href="https://github.com/The-Aethereal/filtered-vector-db#results-and-findings" rel="noopener">All results and how they were measured</a></p>
+  </details>
+
+  <details id="limits"><summary>Limits: what this site cannot do</summary>
+    <ul>
+      <li>It holds a fixed set of <span class="count">some</span> papers from arXiv, from <span id="years">past years</span>. It is not all of
+        arXiv, and it is not updated every day.</li>
+      <li>It compares titles and abstracts, not full texts. It does not answer questions or judge whether a paper is right.</li>
+      <li>It always shows the closest papers it has, even when none is really about your question. A low match means that.</li>
+      <li>The model understands English best.</li>
+      <li>The fast search is approximate: it finds about 99 of 100 of the papers an exact search would.</li>
+    </ul>
+  </details>
+
+  <details id="privacy"><summary>What is recorded about you</summary>
+    <p>There is no account and there are no cookies. Your reading list, the searches you follow and your progress are stored
+      only in this browser. <button type="button" id="forget" class="quiet">Delete them now</button></p>
+    <p>Your search text is sent to this server to be answered. It is kept in memory for a while so that repeated searches are
+      faster, and never written to a file.</p>
+    <p>To learn whether the site is worth coming back to, your browser sends one word a day: “new”, “next_day” or “later”. The server
+      adds one to a number for that day. No name, address or identifier goes with it. If your browser asks sites not to track
+      (Do Not Track or Global Privacy Control), nothing is sent.</p>
+  </details>
+</section>
+</main>
+
+<footer>
+  <p>Paper data: <a href="https://info.arxiv.org/help/bulk_data.html" rel="noopener">arXiv metadata</a>, CC0. Thank you to arXiv
+    for use of its open access interoperability. This site is not run or endorsed by arXiv.
+    <a href="https://github.com/The-Aethereal/filtered-vector-db" rel="noopener">Source code</a>, MIT licence.</p>
+</footer>
+<noscript><p class="noscript">This page needs JavaScript to search.</p></noscript>
+</body>
+</html>
