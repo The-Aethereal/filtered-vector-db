@@ -47,9 +47,9 @@ Stage 5, competitors
 - [ ] `docs/COMPETITOR_REVIEWS.md` · one pull request per shared complaint · section on the site
 
 Stage 6, 10x and engine
-- [ ] profile the path a user waits for (F12), then the engine
+- [x] profile the path a user waits for (F12), then the engine: 8.8 s -> 4.8 ms per question
 - [x] F5 delete · F6 ranges · F7 searches during checkpoint and compaction · F8 automatic both · batch insert
-- [ ] F9 planner on clustered data · all of it in C and Python (F11b)
+- [x] F9 planner on clustered data · all of it in C and Python (F11b)
 
 Stage 7, tests
 - [ ] keep, speed up, merge or delete each test; coverage and mutation proof; 20 runs, also under load

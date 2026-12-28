@@ -21,5 +21,6 @@ Short records of decisions that are costly to change. Each has Decision, Why, Co
 | 0015 | The engine stores its settings in vecdb.meta | accepted (implemented) |
 | 0016 | Checkpoint and compaction run next to searches; automatic maintenance | accepted (implemented) |
 | 0017 | A batch insert shares one fsync and is not atomic | accepted (implemented) |
+| 0018 | Planner v3: strict traversal needs matches denser near the query | accepted (implemented) |
 
 To add one: copy the newest file, take the next number, add a row here.
