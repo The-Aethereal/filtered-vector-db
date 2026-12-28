@@ -52,7 +52,7 @@ To update, build the new image and restart: starting takes about a second, and n
 | `VECDB_WEB_PROXIES` | 0 | trusted proxies in front |
 | `VECDB_WEB_RATE`, `VECDB_WEB_BURST` | 300, 900 | requests per second and at once, per address (a comparison counts as 8). High on purpose: a whole campus can share one address, and 1,000 active visitors need about 140 |
 | `VECDB_WEB_THREADS` | up to 8 | searches that run at the same time |
-| `VECDB_WEB_QUEUE` | 256 | requests that may wait before the site answers "busy" |
+| `VECDB_WEB_QUEUE` | 1024 | requests that may wait before the site answers "busy": what 1,000 active visitors send in ten seconds |
 
 ## More papers
 

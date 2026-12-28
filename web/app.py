@@ -357,7 +357,7 @@ def make_app(data_dir, model_dir=embed.DEFAULT_DIR, state_dir=None, rate=None, b
         s.proxies = env_int("VECDB_WEB_PROXIES", 0)
         threads = env_int("VECDB_WEB_THREADS", min(8, os.cpu_count() or 2))
         s.pool = anyio.CapacityLimiter(threads)
-        s.waiting, s.max_waiting = 0, env_int("VECDB_WEB_QUEUE", 256)
+        s.waiting, s.max_waiting = 0, env_int("VECDB_WEB_QUEUE", 1024)
 
         async def save_visits():
             while True:
