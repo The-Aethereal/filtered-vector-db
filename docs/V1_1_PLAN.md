@@ -1,15 +1,28 @@
 # v1.1 plan
 
-Status: **in progress**. Resume from this file and `git log v1.1`. Prompt findings are numbered F1 to F13.
+**Ready to release** (29 December 2026): the site and the engine on the branch `v1.1`. All stages are done. `main` and the contest entry v1.0.1 are
+untouched until the pull request is merged. Prompt findings are numbered F1 to F13.
 
-## Left to do
+Checked on the final code: debug, ASan, TSan and Clang; the bug hunt; 180 `kill -9` runs with 16,025 acknowledged operations and 6,000 simulated power losses
+without a violation; 1,000 simulated visitors for ten minutes without an error; a start from a fresh clone; the Docker image.
 
-1. A ten-minute load test and a Docker build with the final code.
-2. CHANGELOG 1.1.0, "ready to release" here, and the pull request `v1.1` -> `main`, left open.
+## Known problems
 
-Outside the repository, on the same machine: `~/work/v11/` holds `verify.sh <commit> <label> <gcc|clang> <preset>`, `gt.sh`, `cov.sh`, the
-v1.0.1 reference build (`base`), its measurements (`tmp`) and `reviews_evidence.md`. The 100,000 papers are in `~/work/arxiv/d100k`, the built site
-data in `web/var/full` (not in git). Pushing needs `. ~/work/v11/env.sh` first.
+**The site**
+- Not tested on a rented host, through a real network, or on a real phone. On one CPU of this laptop with 1 GB, 1,000 visitors got no error, but a
+  rented CPU is slower: run `python -m web.loadtest --url ...` against your host first.
+- It speaks HTTP only. The host's proxy must add HTTPS, and `VECDB_WEB_PROXIES` must be the number of proxies: with 0 behind a proxy, all visitors share
+  one limit.
+- One process, one machine. A restart takes about 1 s (3 s with 100,000 papers); during it the site is down.
+- 9,762 papers by default (100,000 if you build that set) and no new ones. For a rare subject the closest paper may not be close.
+- The language model understands English only. The reading list lives in the browser: another device or cleared data starts empty.
+- "Came back the next day" is counted by the browser without an identity. Someone who wants to can falsify it.
+
+**The engine**
+- Inserts and deletes wait while `Checkpoint()` or `Compact()` runs. Searches don't.
+- After a failed write (full disk) the database also refuses searches until it is reopened. Nothing acknowledged is lost.
+- A checkpoint needs disk space for a third snapshot while it runs.
+- One process per database, one writer at a time, all vectors in memory, Linux only.
 
 ## How work moves through the code
 

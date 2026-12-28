@@ -4,7 +4,7 @@
   python3 scripts/bug_hunt.py --lib build/release/libvecdb_c.so --cli build/release/vecdb [--only full_disk,...]
 
 Every check prints ok or BUG with what happened. It never touches a real database: everything lives in a temporary
-directory, and the full disk is a 16 MB tmpfs in a private mount namespace. Findings: docs/BUG_HUNT.md."""
+directory, and the full disk is a 32 MB tmpfs in a private mount namespace. Findings: docs/BUG_HUNT.md."""
 import argparse
 import os
 import random
@@ -208,7 +208,7 @@ def full_disk(t, a):
     script = t + "/full.py"
     with open(script, "w") as f:
         f.write("import sys, os\nsys.path.insert(0, %r)\nimport vecdb\n%s" % (os.path.join(ROOT, "python"), FULL))
-    p = subprocess.run(["unshare", "-Urm", "sh", "-c", 'mount -t tmpfs -o size=16m tmpfs "$1" && head -c 11000000 /dev/zero > "$1/ballast" && exec "$2" "$3" "$1"',
+    p = subprocess.run(["unshare", "-Urm", "sh", "-c", 'mount -t tmpfs -o size=32m tmpfs "$1" && head -c 27777216 /dev/zero > "$1/ballast" && exec "$2" "$3" "$1"',
                         "sh", mount, sys.executable, script], capture_output=True, text=True, timeout=300)
     out = p.stdout
     ok = "none lost" in out and "IDS True" in out and "USABLE" in out and "SEARCH after it 3 TMP LEFT []" in out and p.returncode == 0

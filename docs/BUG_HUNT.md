@@ -28,7 +28,7 @@ Findings 1 to 4 and 13 of the v1.0.1 review were fixed before this hunt (CHANGEL
 
 | Attack | Result |
 |---|---|
-| Disk full during inserts, during a checkpoint and on reopen (16 MB tmpfs) | 17,066 of 17,066 acknowledged rows recovered; a checkpoint that does not fit is refused, leaves no `snap.tmp` and the database stays usable |
+| Disk full during inserts, during a checkpoint and on reopen (32 MB tmpfs) | 17,066 of 17,066 acknowledged rows recovered; a checkpoint that does not fit is refused, leaves no `snap.tmp` and the database stays usable |
 | 12 x `kill -9` with 4 searching threads and a writer | every acknowledged change kept, every result passes its filter |
 | 3 x `kill -9` of the site under load | ready again within a second |
 | One database opened twice, in one process and in two | refused both times |
@@ -41,5 +41,6 @@ Findings 1 to 4 and 13 of the v1.0.1 review were fixed before this hunt (CHANGEL
 
 - After a write fails (disk full, I/O error) the database refuses searches too, until it is reopened. That is the documented
   rule (DURABILITY.md section 2): simple, and it never answers from a state whose log is in doubt. The site only reads, so it is not affected.
+- A checkpoint needs room for one more snapshot next to the two that are kept. If it does not fit it is refused, and nothing is lost.
 - `True` counts as the number 1 in Python, as everywhere in the language.
 - Behind no proxy, one address may hold many finished connections open for 15 s each. Put the site behind the host's proxy.
