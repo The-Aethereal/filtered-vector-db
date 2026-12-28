@@ -37,6 +37,7 @@ class MetadataStore {
 
  private:
   roaring::Roaring eval_node(const FilterExpr&, const roaring::Roaring& live) const;
+  roaring::Roaring eval_range(const Range&) const;  // not yet restricted to live
 
   Schema schema_;
   std::vector<std::vector<uint32_t>> columns_;                  // [attr][NodeId]

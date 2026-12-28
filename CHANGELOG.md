@@ -40,6 +40,12 @@ the full history.
   stored vector back: in C++ (`VecDB::Search`, `GetVector`), C (`vecdb_search_ex`, `vecdb_get_stats`,
   `vecdb_get_vector`) and Python (`search_with_stats`, `stats`, `get_vector`). The CLI has `search --ef`.
 
+### Faster
+
+- Deletes no longer slow down with the number of distinct attribute values: 0.43 ms -> 0.002 ms with 40,000 values.
+- Range filters over many distinct values read the column once instead of merging a bitmap per value: the filter part of a
+  search is 3x faster at 40,000 rows and 6x at 200,000.
+
 ### Changed
 
 - New cosine databases made by the CLI use the engine's cosine metric, so `vecdb search` prints `1 - cos` for them.
