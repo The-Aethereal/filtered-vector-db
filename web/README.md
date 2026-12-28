@@ -13,6 +13,9 @@ It builds the engine, installs Python packages into `web/var/venv`, indexes the 
 downloads a 23 MB language model. No login. With `--no-model`, or if the download fails, free text is matched by words;
 "More like this" works either way.
 
+In WSL, if the browser on Windows cannot open `localhost` (its port forwarding sometimes stops after sleep), run
+`./run_site.sh --host 0.0.0.0` and open `http://<first address of "hostname -I">:8000`.
+
 With Docker only:
 
 ```bash
