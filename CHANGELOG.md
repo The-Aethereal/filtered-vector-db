@@ -14,6 +14,8 @@ the full history.
 
 ### Fixed
 
+- "Compare all four ways" on the site was unfair: the planner always ran last, with a warm processor, and looked up to 5 times as fast as the same
+  work under another name. The ways now take turns.
 - The site asks once more when an answer stops halfway or a connection breaks. Before, the visitor waited 20 seconds and got an error.
 
 ## [1.1.0] - 2026-12-29

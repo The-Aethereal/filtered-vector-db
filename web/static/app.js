@@ -214,9 +214,11 @@ async function compareAll(q, button) {
         el("td", { class: "bar", "aria-hidden": "true" }, bar), el("td", { class: "num" }, time(x.ms)), el("td", { class: "num" }, `${number(x.distances)} measured`),
         el("td", { class: "num" }, `${x.found} of ${x.of} right`));
     });
-    const gain = exact.ms / auto.ms;
+    const gain = exact.ms / auto.ms, extra = fixed.find((x) => x.asked === "post").distances / auto.distances;
     box.replaceChildren(el("h3", {}, "The same question, answered four ways"),
-      el("p", {}, gain >= 1.5 ? `The planner's choice was ${gain >= 10 ? Math.round(gain) : gain.toFixed(1)} times as fast as checking every match.`
+      el("p", {}, auto.strategy === "pre" && extra >= 1.5
+        ? `Few papers pass, so the planner checked them all. To search first and filter afterwards takes ${extra >= 10 ? Math.round(extra) : extra.toFixed(1)} times as many measurements.`
+        : auto.strategy !== "pre" && gain >= 1.5 ? `The planner's choice was ${gain >= 10 ? Math.round(gain) : gain.toFixed(1)} times as fast as checking every match.`
         : "So few papers pass this filter that checking them all is already fast. Try it with no filter to see a difference."),
       el("table", {}, el("thead", {}, el("tr", {}, ...["Way", "", "Time", "Papers measured", "True top 10 found"].map((h) => el("th", { scope: "col" }, h)))), el("tbody", {}, ...rows)));
     box.hidden = false; button.hidden = true;

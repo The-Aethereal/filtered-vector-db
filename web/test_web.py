@@ -130,6 +130,16 @@ class Tests(unittest.TestCase):
         self.assertTrue(all(0 <= x["found"] <= x["of"] == 10 for x in r["runs"]))
         self.assertEqual(r["runs"][1]["found"], 10)
 
+    def test_compare_is_fair(self):
+        s, order = self.server.app.state.searcher, []
+        real = s._db.search_with_stats
+        with unittest.mock.patch.object(s._db, "search_with_stats", lambda q, k, w, how: order.append(how) or real(q, k, w, how)):
+            s.compare(text="learning")
+        ways = ("auto",) + searcher.STRATEGIES
+        self.assertEqual(len({order.count(w) for w in ways}), 1)
+        for w in ways:  # whoever comes after the scan finds a cold cache: that must not always be the same one
+            self.assertGreater(len({a for a, b in zip(order, order[1:]) if b == w}), 1, w)
+
     def test_a_campus_behind_one_address_fits_the_default_limits(self):
         now = [0.0]
         r = RateLimiter(300, 900, clock=lambda: now[0])
