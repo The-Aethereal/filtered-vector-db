@@ -220,7 +220,7 @@ async def search(request):
     return out
 
 
-@endpoint(cost=8)  # ten searches, two or more of them exact scans
+@endpoint(cost=8)  # twenty-five searches, five or more of them exact scans
 async def compare(request):
     data = await read_json(request)
     q = question(data)

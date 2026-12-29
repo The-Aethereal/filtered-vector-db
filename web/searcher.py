@@ -165,20 +165,20 @@ class Searcher:
                 "distances": stats["dist_comps"], "passing": stats["passing"], "total": self.count}
 
     def compare(self, k=10, text=None, like=None, **filters):
-        """The same question answered by the planner and by every fixed strategy. Each runs twice and the
-        faster run counts, so that a cold cache does not decide the comparison."""
+        """The same question answered by the planner and by every fixed strategy. The time is the best of five rounds,
+        each in another order: the first to run finds a slow processor, and a scan leaves a cold cache to the next one."""
         where = self.filter_text(**filters)
         q, how = self.query_vector(text, like)
         if q is None:
             return {"how": how, "filter": where, "runs": []}
-        # The scan goes first: it pushes everything else out of the processor's cache. Then one search that
-        # is not counted, so that whichever graph search comes next is not the one that pays for that.
-        runs = dict.fromkeys(("auto",) + STRATEGIES)
-        for name in STRATEGIES + ("auto",):
-            if name == "post":
-                self._db.search_with_stats(q, k, where, "auto")
-            a, b = (self._db.search_with_stats(q, k, where, name) for _ in range(2))
-            hits, stats = min(a, b, key=lambda r: r[1]["ms"])
+        ways, tries = ("auto",) + STRATEGIES, {}
+        for turn in range(5):
+            for step in range(5):
+                name = ways[(turn + step * (1 + turn % 4)) % 5]
+                tries.setdefault(name, []).append(self._db.search_with_stats(q, k, where, name))
+        runs = {}
+        for name in ways:
+            hits, stats = min(tries[name], key=lambda r: r[1]["ms"])
             runs[name] = ([i for i, _ in hits], self._public(stats))
         exact = set(runs["pre"][0])  # a scan of everything that passes cannot miss
         out = []
