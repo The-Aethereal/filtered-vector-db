@@ -12,6 +12,10 @@ the full history.
 
 ## [Unreleased]
 
+### Fixed
+
+- The site asks once more when an answer stops halfway or a connection breaks. Before, the visitor waited 20 seconds and got an error.
+
 ## [1.1.0] - 2026-12-29
 
 Databases made by 1.0.x open as before and give the same results.

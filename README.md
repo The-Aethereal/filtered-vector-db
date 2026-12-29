@@ -9,6 +9,9 @@ A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap f
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
 right one per query.
 
+**Try it: [paper search, live](https://filtered-vector-db-production.up.railway.app)**. Describe an idea, get the closest arXiv papers, and see how the
+database found them.
+
 Team entry for ACM VectorForge (deadline 20 Jan 2027). MIT licence.
 
 ![Terminal demo: load, filtered search, kill -9 test, arXiv paper search](docs/demo.gif)
