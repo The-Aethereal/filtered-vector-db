@@ -1,6 +1,6 @@
 # Slide outline (Day 19)
 
-Eleven slides. Matches the timeline in `docs/DEMO_VIDEO.md`. One message per slide; numbers come from `results/*.json`.
+Optional: the video needs no slides (`docs/DEMO_VIDEO.md`). For a talk: eleven slides, one message per slide; numbers come from `results/*.json`.
 
 1. **Title.** Filtered Vector DB: HNSW, metadata filters, crash-safe writes. Names of A and B. Team entry for ACM VectorForge.
 2. **Problem.** Vector search plus "only 2020 onward, category cs.LG". Two naive answers and why each fails: filter after search (empty results), filter before (full scan). One example query.
