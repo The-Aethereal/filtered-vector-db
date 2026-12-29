@@ -57,8 +57,9 @@ curl https://your-site/healthz                                                  
 python3 -m web.loadtest --url https://your-site --users 100 --minutes 1          # then 1000 users, 10 minutes
 ```
 
-Search once on a phone, too. The load test must end with "errors: none". Its times include the network and a new connection for each request;
-"network" in the first line is what that alone costs. The next day, inside the container, `/venv/bin/python -m web.visits /state/visits.json` shows
+Search once on a phone, too. The load test must end with "errors: none". Its times include the way to the server ("network" in the first line); the
+second line is the server's own share. If "this computer was late" by more than about 100 ms, use a faster computer. On a connection that loses
+packets a few requests fail without any fault of the site: repeat it from another network. The next day, inside the container, `/venv/bin/python -m web.visits /state/visits.json` shows
 how many visitors came back.
 
 To update, build the new image and restart: starting takes about a second, and nothing but `/state` needs to be kept.
