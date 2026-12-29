@@ -113,6 +113,10 @@ docker run --rm -p 8000:8000 -v "$PWD/web/var/full:/data" -e VECDB_WEB_DATA=/dat
 | Docker with 1 CPU and 1 GB, bundled papers, 40 s | 2,892 | 3.6 ms | 7.9 ms | 32 ms | 102 ms |
 | Docker with 1 CPU and 1 GB, 100,000 papers, 40 s | 2,819 | 6.3 ms | 396 ms | 594 ms | 680 ms |
 
+**The live site** (Railway, Singapore), tested from GitHub's machines in the United States on 29 December 2026: 1,000 visitors for ten minutes, 55,485
+searches, 2,754 comparisons and 5,000 page files, no error. Searches: median 256 ms, 95 % under 431 ms, 99 % under 1.3 s; about 240 ms of each is the
+distance. The server's own share: median 7.8 ms, 95 % under 87 ms. The slow 1 % came in a few spells of 5 to 15 seconds.
+
 The server needed 170 MB with the bundled papers and up to 730 MB while loading 100,000. A rented CPU is slower than this laptop's, so run the test
 against your own host before you announce the site.
 
