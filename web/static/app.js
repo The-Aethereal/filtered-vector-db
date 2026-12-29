@@ -46,21 +46,26 @@ function keep() {
 // ---- talking to the server ----
 class Problem extends Error {}
 async function api(path, body, signal) {
-  let response;
-  const timeout = AbortSignal.timeout(20000);
-  try {
-    response = await fetch("api/" + path, {
-      method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : {},
-      body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    });
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    throw new Problem(navigator.onLine === false ? "You seem to be offline. Check your connection and try again."
-      : "The server did not answer. Please try again in a moment.");
+  // On a bad connection an answer can stop halfway. Asking again is safe because the site only reads; a visit would count twice.
+  const waits = path === "visit" ? [20] : [6, 15];
+  for (const [i, seconds] of waits.entries()) {
+    const timeout = AbortSignal.timeout(seconds * 1000);
+    let response, data;
+    try {
+      response = await fetch("api/" + path, {
+        method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : {},
+        body: body && JSON.stringify(body), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+      data = await response.json().catch((e) => { if (e instanceof SyntaxError) return null; throw e; });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      if (i + 1 < waits.length && navigator.onLine !== false) continue;
+      throw new Problem(navigator.onLine === false ? "You seem to be offline. Check your connection and try again."
+        : "The server did not answer. Please try again in a moment.");
+    }
+    if (!response.ok || !data) throw new Problem(data?.error?.message ?? "Something went wrong. Please try again.");
+    return data;
   }
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw new Problem(data?.error?.message ?? "Something went wrong. Please try again.");
-  return data;
 }
 
 // ---- one paper ----

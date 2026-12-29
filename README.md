@@ -3,7 +3,8 @@
 [![ci](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml/badge.svg)](https://github.com/The-Aethereal/filtered-vector-db/actions/workflows/ci.yml)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue) ![license MIT](https://img.shields.io/badge/license-MIT-green)
 
-**Try it:** `./run_site.sh` starts a [website that finds research papers by meaning](web/README.md) on top of this database.
+**[Try it live](https://filtered-vector-db-production.up.railway.app):** a website that finds research papers by meaning, on top of this database.
+On your own machine: `./run_site.sh` ([guide](web/README.md)).
 
 A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap filters + WAL and
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
