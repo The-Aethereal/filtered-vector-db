@@ -42,7 +42,7 @@ and one terminal. The quoted lines are about 520 words, a calm speaking pace. Ch
 
 **Do:** click the example **predicting floods and storms**. Pause on the first results.
 
-> I describe an idea, and I get the closest papers, even if they use other words. Look at the green box: it found them in well under a millisecond, and it measured
+> I describe an idea, and I get the closest papers, even if they use other words. Look at the green box: it found them in less than a millisecond, and it measured
 > about eleven hundred papers instead of all nine thousand seven hundred.
 
 **Do:** set **Topic** to Machine learning and **From** to 2020. Point at the green box again.
