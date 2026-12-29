@@ -57,8 +57,9 @@ curl https://your-site/healthz                                                  
 python3 -m web.loadtest --url https://your-site --users 100 --minutes 1          # then 1000 users, 10 minutes
 ```
 
-Search once on a phone, too. The load test must end with "errors: none". Its times include the network and a new connection for each request;
-"network" in the first line is what that alone costs. The next day, inside the container, `/venv/bin/python -m web.visits /state/visits.json` shows
+Search once on a phone, too. The load test must end with "errors: none". Its times include the way to the server ("network" in the first line); the
+second line is the server's own share. If "this computer was late" by more than about 100 ms, use a faster computer. On a connection that loses
+packets a few requests fail without any fault of the site: repeat it from another network. The next day, inside the container, `/venv/bin/python -m web.visits /state/visits.json` shows
 how many visitors came back.
 
 To update, build the new image and restart: starting takes about a second, and nothing but `/state` needs to be kept.
@@ -111,6 +112,10 @@ docker run --rm -p 8000:8000 -v "$PWD/web/var/full:/data" -e VECDB_WEB_DATA=/dat
 | Docker with 1 CPU and 0.5 GB behind an HTTPS proxy, bundled papers, 40 s | 2,863 | 8.3 ms | 80 ms | 104 ms | 187 ms |
 | Docker with 1 CPU and 1 GB, bundled papers, 40 s | 2,892 | 3.6 ms | 7.9 ms | 32 ms | 102 ms |
 | Docker with 1 CPU and 1 GB, 100,000 papers, 40 s | 2,819 | 6.3 ms | 396 ms | 594 ms | 680 ms |
+
+**The live site** (Railway, Singapore), tested from GitHub's machines in the United States on 29 December 2026: 1,000 visitors for ten minutes, 55,485
+searches, 2,754 comparisons and 5,000 page files, no error. Searches: median 256 ms, 95 % under 431 ms, 99 % under 1.3 s; about 240 ms of each is the
+distance. The server's own share: median 7.8 ms, 95 % under 87 ms. The slow 1 % came in a few spells of 5 to 15 seconds.
 
 The server needed 170 MB with the bundled papers and up to 730 MB while loading 100,000. A rented CPU is slower than this laptop's, so run the test
 against your own host before you announce the site.
