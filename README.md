@@ -6,10 +6,10 @@
 **[Try it live](https://filtered-vector-db-production.up.railway.app):** a website that finds research papers by meaning, on top of this database.
 On your own machine: `./run_site.sh` ([guide](web/README.md)).
 
-[![Play the video: why filters break search by meaning, and how we fixed it](docs/vecdb-demo.jpg)](docs/vecdb-demo.mp4)
+https://github.com/user-attachments/assets/730001b1-b739-4ff3-b88a-9ffeed9d82bb
 
-**[Watch the video](docs/vecdb-demo.mp4)** (4:45, with sound and captions): one question's way through the whole system, drawn from real searches by our own index.
-[Full quality, 71 MB](https://github.com/The-Aethereal/filtered-vector-db/releases/download/v1.1.0/vecdb-demo.mp4). Animation and voices were made with AI.
+*The video (4:45, turn the sound on): one question's way through the whole system, drawn from real searches by our own index.
+[Full quality with captions, 71 MB](https://github.com/The-Aethereal/filtered-vector-db/releases/download/v1.1.0/vecdb-demo.mp4). Animation and voices were made with AI.*
 
 A filtered vector database in C++20, built from scratch (HNSW + Roaring-bitmap filters + WAL and
 snapshots) to measure **when each filtering strategy wins**, and a query planner that picks the
