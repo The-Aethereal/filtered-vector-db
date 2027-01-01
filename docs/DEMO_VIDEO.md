@@ -1,5 +1,7 @@
 # Demo video script (v1.1)
 
+An animated video is finished: see the top of the [README](../README.md). This script is for a second one that you record yourselves, with your own voices.
+
 4 minutes 30, two speakers. **A** = search and filters, **B** = safety and speed. No slides: you show the live site, two pictures in the README
 and one terminal. The quoted lines are about 520 words, a calm speaking pace. Change the words to your own, but keep the numbers.
 
